@@ -1,18 +1,30 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { HoardedItem, PetState } from "@/types/knowshan";
+import {
+  HoardedItem,
+  PetState,
+  QuestionSnowball,
+  TouchReactionId,
+  TouchZone,
+} from "@/types/knowshan";
 
-interface KanShanStage2DProps {
+export interface KanShanStage2DProps {
   pet: PetState;
   hoardedItems: HoardedItem[];
+  activeSnowball: QuestionSnowball | null;
+  isRollingSnowball: boolean;
+  rollProgress: number;
+  activeReaction: { id: TouchReactionId; seq: number } | null;
   isHuntingTreasure: boolean;
   isRecordingNose: boolean;
-  onTapHead: () => void;
-  onTapNoseStart: () => void;
-  onTapNoseEnd: () => void;
-  onTapSnowman: () => void;
+  isPressingNose: boolean;
+  recordingSec: number;
+  onTouchZone: (zone: TouchZone) => void;
+  onNosePointerDown: () => void;
+  onTapSnowballAction: () => void;
   onSelectHoardItem: (item: HoardedItem) => void;
+  shouldSuppressClick: () => boolean;
 }
 
 function Treasure2DGlyph({ kind }: { kind: string }) {
@@ -64,49 +76,39 @@ function Treasure2DGlyph({ kind }: { kind: string }) {
 export default function KanShanStage2D({
   pet,
   hoardedItems,
+  activeSnowball,
+  isRollingSnowball,
+  rollProgress,
+  activeReaction,
   isHuntingTreasure,
   isRecordingNose,
-  onTapHead,
-  onTapNoseStart,
-  onTapNoseEnd,
-  onTapSnowman,
+  isPressingNose,
+  recordingSec,
+  onTouchZone,
+  onNosePointerDown,
+  onTapSnowballAction,
   onSelectHoardItem,
+  shouldSuppressClick,
 }: KanShanStage2DProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [look, setLook] = useState({ x: 0, y: 0 });
   const [isBlinking, setIsBlinking] = useState(false);
-  const [squish, setSquish] = useState<"none" | "pat" | "nose">("none");
-  const [hearts, setHearts] = useState<number[]>([]);
-  const [ambientExtra, setAmbientExtra] = useState(0);
-  const [idleMode, setIdleMode] = useState<"pat" | "wave" | "sway">("pat");
-  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isStretching, setIsStretching] = useState(false);
+  const [rxnId, setRxnId] = useState<TouchReactionId | null>(null);
 
   useEffect(() => {
-    if ((pet.snowballProgress || 20) <= 18) setAmbientExtra(0);
-  }, [pet.snowballProgress]);
+    if (!activeReaction) return;
+    setRxnId(activeReaction.id);
+    const dur = activeReaction.id === "feeding_happy" ? 1700 : 950;
+    const timer = setTimeout(() => setRxnId(null), dur);
+    return () => clearTimeout(timer);
+  }, [activeReaction]);
 
-  useEffect(() => {
-    const iv = setInterval(() => {
-      setAmbientExtra((prev) => Math.min(82, prev + 6));
-    }, 2000);
-    return () => clearInterval(iv);
-  }, []);
-
-  // Cycle rich 2D idle states (patting snowball -> waving 4-finger hand -> happy step sway)
-  useEffect(() => {
-    const modes: ("pat" | "wave" | "sway")[] = ["pat", "wave", "sway"];
-    let idx = 0;
-    const iv = setInterval(() => {
-      idx = (idx + 1) % modes.length;
-      setIdleMode(modes[idx]);
-    }, 5200);
-    return () => clearInterval(iv);
-  }, []);
-
+  // 无素材普通待机：眨眼 + 伸懒腰
   useEffect(() => {
     let timeoutId: ReturnType<typeof setTimeout>;
     const scheduleBlink = () => {
-      const delay = 2600 + Math.random() * 2000;
+      const delay = 2500 + Math.random() * 1800;
       timeoutId = setTimeout(() => {
         setIsBlinking(true);
         setTimeout(() => {
@@ -120,10 +122,14 @@ export default function KanShanStage2D({
   }, []);
 
   useEffect(() => {
-    setSquish("pat");
-    const t = setTimeout(() => setSquish("none"), 320);
-    return () => clearTimeout(t);
-  }, [pet.equippedItems, pet.snowballProgress, isHuntingTreasure]);
+    const iv = setInterval(() => {
+      if (!activeSnowball && !isRollingSnowball && !isRecordingNose) {
+        setIsStretching(true);
+        setTimeout(() => setIsStretching(false), 1600);
+      }
+    }, 10500);
+    return () => clearInterval(iv);
+  }, [activeSnowball, isRollingSnowball, isRecordingNose]);
 
   const handlePointerMove = (e: React.PointerEvent) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -136,50 +142,75 @@ export default function KanShanStage2D({
     });
   };
 
-  const handlePointerLeave = () => {
-    setLook({ x: 0, y: 0 });
-  };
-
-  const triggerPat = () => {
-    setSquish("pat");
-    const id = Date.now();
-    setHearts((prev) => [...prev.slice(-3), id]);
-    setTimeout(() => setSquish("none"), 340);
-    setTimeout(() => setHearts((prev) => prev.filter((x) => x !== id)), 1100);
-    onTapHead();
-  };
-
-  const handleNoseDown = (e: React.PointerEvent) => {
-    e.stopPropagation();
-    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-    holdTimerRef.current = setTimeout(() => {
-      setSquish("nose");
-      onTapNoseStart();
-    }, 180);
-  };
-
-  const handleNoseUp = (e: React.PointerEvent) => {
-    e.stopPropagation();
-    if (holdTimerRef.current) {
-      clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    if (isRecordingNose) {
-      setSquish("none");
-      onTapNoseEnd();
-    } else {
-      triggerPat();
-    }
+  const handleZoneClick = (zone: TouchZone) => {
+    if (shouldSuppressClick() || isRecordingNose) return;
+    onTouchZone(zone);
   };
 
   const eq = pet.equippedItems || [];
-  const isSmiling =
-    isHuntingTreasure || pet.mood === "happy" || squish === "pat" || idleMode === "sway";
-  const effectiveSnow = Math.min(100, (pet.snowballProgress || 20) + ambientExtra);
-  const snowTier = effectiveSnow >= 80 ? 3 : effectiveSnow >= 48 ? 2 : 1;
-
   const faceX = look.x * 5;
   const faceY = look.y * 3;
+
+  // 计算 2D 蹲下聚雪 -> 推雪球移动旋转变大参数
+  let snowCx = 68;
+  let snowCy = 382;
+  let snowScale = 1;
+  let snowRotDeg = 0;
+  let charShiftX = 0;
+  let charShiftY = 0;
+  let charSquatScaleY = 1;
+
+  if (isRollingSnowball) {
+    const p = Math.max(0, Math.min(1, rollProgress));
+    if (p < 0.28) {
+      const u = p / 0.28;
+      snowScale = 0.28 + u * 0.2;
+      snowCx = 276;
+      snowCy = 408 - 32 * snowScale;
+      snowRotDeg = u * 45;
+      charShiftX = 36;
+      charShiftY = 26 * u;
+      charSquatScaleY = 1 - 0.14 * u;
+    } else if (p < 0.88) {
+      const u = (p - 0.28) / 0.6;
+      const easeU = u * u * (3 - 2 * u);
+      snowScale = 0.48 + easeU * 0.56;
+      snowCx = 276 - easeU * 208;
+      snowCy = 412 - 32 * snowScale;
+      snowRotDeg = 45 - easeU * 760;
+      charShiftX = 36 - easeU * 36;
+      charShiftY = 10 + Math.sin(u * Math.PI * 5) * 4;
+      charSquatScaleY = 0.94;
+    } else {
+      snowScale = 1.02;
+      snowCx = 68;
+      snowCy = 380;
+      snowRotDeg = -715;
+    }
+  }
+
+  let bodyTransform = `translate(${charShiftX}px, ${charShiftY}px) scale(1, ${charSquatScaleY})`;
+  if (rxnId === "body_happy_hop" || isHuntingTreasure) {
+    bodyTransform = "translate(0px, -24px) scale(0.96, 1.06)";
+  } else if (rxnId === "cheek_tilt_squint") {
+    bodyTransform = "rotate(7deg) translate(4px, 2px)";
+  } else if (rxnId === "cheek_puff_shy") {
+    bodyTransform = "translate(-12px, 4px) scale(1.07, 0.95)";
+  } else if (rxnId === "crown_nuzzle") {
+    bodyTransform = "rotate(-5deg) translate(0px, 5px) scale(1.04, 0.96)";
+  } else if (rxnId === "crown_nod") {
+    bodyTransform = "translate(0px, 7px) scale(1.03, 0.97)";
+  } else if (isStretching) {
+    bodyTransform = "translate(0px, -8px) scale(0.97, 1.05)";
+  }
+
+  const showHappyArcEye =
+    isHuntingTreasure ||
+    isStretching ||
+    rxnId === "crown_nuzzle" ||
+    rxnId === "crown_nod" ||
+    rxnId === "body_happy_hop" ||
+    rxnId === "feeding_happy";
 
   const spotClasses = [
     "left-[46%] bottom-[16%]",
@@ -191,47 +222,28 @@ export default function KanShanStage2D({
     <div
       ref={stageRef}
       onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
+      onPointerLeave={() => setLook({ x: 0, y: 0 })}
       className="relative w-full h-full overflow-hidden flex items-center justify-center select-none"
     >
       <style>{`
-        @keyframes ks-breathe {
+        @keyframes ks2d-breathe {
           0%, 100% { transform: translateY(0px) scale(1, 1); }
-          50% { transform: translateY(-3px) scale(0.993, 1.012); }
+          50% { transform: translateY(-3px) scale(0.994, 1.012); }
         }
-        @keyframes ks-sway-dance {
-          0%, 100% { transform: rotate(-2.2deg) translateY(0px); }
-          50% { transform: rotate(2.4deg) translateY(-4px); }
+        @keyframes ks2d-shake {
+          0%, 100% { transform: translateX(0) rotate(0deg); }
+          20% { transform: translateX(-7px) rotate(-4deg); }
+          40% { transform: translateX(7px) rotate(4deg); }
+          60% { transform: translateX(-5px) rotate(-3deg); }
+          80% { transform: translateX(5px) rotate(3deg); }
         }
-        @keyframes ks-tail {
+        @keyframes ks2d-tail {
           0%, 100% { transform: rotate(-10deg); }
           50% { transform: rotate(12deg); }
         }
-        @keyframes ks-pat-snow {
-          0%, 55%, 100% { transform: rotate(0deg); }
-          15%, 35% { transform: rotate(10deg); }
-          25% { transform: rotate(4deg); }
-        }
-        @keyframes ks-wave-hi {
-          0%, 100% { transform: rotate(118deg); }
-          50% { transform: rotate(138deg); }
-        }
-        @keyframes ks-snow-squish {
-          0%, 55%, 100% { transform: scale(1, 1); }
-          15%, 35% { transform: scale(1.06, 0.92) translateY(3px); }
-          25% { transform: scale(0.99, 1.01); }
-        }
-        @keyframes ks-float-up {
-          0% { opacity: 0.95; transform: translateY(0) scale(0.8); }
-          100% { opacity: 0; transform: translateY(-42px) scale(1.15); }
-        }
-        @keyframes ks-treasure-bob {
+        @keyframes ks2d-bob {
           0%, 100% { transform: translateY(0px); }
           50% { transform: translateY(-6px); }
-        }
-        @keyframes ks-twinkle {
-          0%, 100% { opacity: 0.55; transform: scale(0.85); }
-          50% { opacity: 0.92; transform: scale(1.08); }
         }
       `}</style>
 
@@ -262,7 +274,6 @@ export default function KanShanStage2D({
         <rect x="0" y="532" width="500" height="10" fill="#eef6ff" opacity="0.85" />
         <polygon points="60,0 265,0 385,538 120,538" fill="#ffffff" opacity="0.22" />
 
-        {/* 2D Shell Sofa */}
         <g transform="translate(26, 368)">
           <ellipse cx="110" cy="182" rx="96" ry="16" fill="#94b9e3" opacity="0.38" />
           <path d="M24 128 C12 72, 42 46, 58 118 Z" fill="url(#shellPetal)" stroke="#9bc2ea" strokeWidth="2" />
@@ -274,7 +285,6 @@ export default function KanShanStage2D({
           <ellipse cx="108" cy="128" rx="84" ry="20" fill="#e4f1fe" />
         </g>
 
-        {/* 2D Giant Paw Rug */}
         <g transform="translate(250, 596)">
           <ellipse cx="0" cy="14" rx="196" ry="52" fill="#8ec1f6" stroke="#7ab3ef" strokeWidth="2.5" />
           <ellipse cx="-146" cy="-24" rx="44" ry="20" transform="rotate(-12 -146 -24)" fill="#8ec1f6" stroke="#7ab3ef" strokeWidth="2" />
@@ -289,25 +299,16 @@ export default function KanShanStage2D({
         </g>
       </svg>
 
-      {/* SOFT GLOWING & GENTLY FLOATING ROOM TREASURES */}
+      {/* FLOATING ROOM TREASURES */}
       {hoardedItems.slice(0, 3).map((item, idx) => (
         <button
           key={item.id}
           onClick={() => onSelectHoardItem(item)}
           className={`group absolute ${spotClasses[idx]} z-20 flex flex-col items-center cursor-pointer transition`}
-          style={{
-            animation: `ks-treasure-bob ${3.0 + idx * 0.4}s ease-in-out infinite`,
-          }}
+          style={{ animation: `ks2d-bob ${3.0 + idx * 0.4}s ease-in-out infinite` }}
         >
           <div className="relative flex items-center justify-center">
             <span className="absolute w-12 h-12 rounded-full bg-amber-200/55 blur-md group-hover:bg-amber-300/75 transition" />
-            <svg
-              viewBox="0 0 20 20"
-              className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 fill-[#fef08a]"
-              style={{ animation: "ks-twinkle 2.6s ease-in-out infinite" }}
-            >
-              <path d="M10 0 L12.2 7.8 L20 10 L12.2 12.2 L10 20 L7.8 12.2 L0 10 L7.8 7.8 Z" />
-            </svg>
             <Treasure2DGlyph kind={item.emoji} />
           </div>
           <span className="mt-0.5 px-2 py-0.5 rounded-full bg-[#fdfbf7]/90 shadow-2xs text-[10.5px] font-bold text-[#784315] whitespace-nowrap">
@@ -316,26 +317,11 @@ export default function KanShanStage2D({
         </button>
       ))}
 
-      {/* STANDING 2D LIU KANSHAN (Matching Reference Photos 1–4!) */}
+      {/* 2D STAGE SVG */}
       <div className="relative z-10 mt-10 flex items-center justify-center">
-        {hearts.map((id, idx) => (
-          <div
-            key={id}
-            className="pointer-events-none absolute -top-2 z-30"
-            style={{
-              left: `${45 + (idx % 3) * 12}%`,
-              animation: "ks-float-up 1s ease-out forwards",
-            }}
-          >
-            <svg viewBox="0 0 24 24" className="w-6 h-6 fill-[#fb923c]">
-              <path d="M12 21s-7-4.4-9.2-8.5C1.2 9.4 3.2 5.5 7 5.5c2.1 0 3.8 1.2 5 2.8 1.2-1.6 2.9-2.8 5-2.8 3.8 0 5.8 3.9 4.2 7C19 16.6 12 21 12 21z" />
-            </svg>
-          </div>
-        ))}
-
         <svg
           viewBox="0 0 380 460"
-          className="w-[240px] sm:w-[264px] mt-8 h-auto overflow-visible drop-shadow-[0_12px_20px_rgba(92,130,178,0.16)]"
+          className="w-[248px] sm:w-[272px] mt-8 h-auto overflow-visible drop-shadow-[0_12px_20px_rgba(92,130,178,0.16)]"
         >
           <defs>
             <linearGradient id="ksBody2d" x1="0.15" y1="0" x2="0.85" y2="1">
@@ -345,106 +331,85 @@ export default function KanShanStage2D({
             </linearGradient>
           </defs>
 
-          {/* Ground shadows */}
-          <ellipse cx="222" cy="418" rx="68" ry="12" fill="#8bb6e8" opacity="0.34" />
-          <ellipse cx="66" cy="410" rx="46" ry="9" fill="#8bb6e8" opacity="0.28" />
+          <ellipse cx={222 + charShiftX} cy="418" rx="68" ry="12" fill="#8bb6e8" opacity="0.34" />
 
-          {/* Bigger Progressive 1 -> 2 -> 3 Snowballs on Left Rug */}
-          <g onClick={onTapSnowman} className="cursor-pointer">
-            <g
-              style={{
-                transformOrigin: "66px 386px",
-                animation:
-                  snowTier === 1 && idleMode === "pat"
-                    ? "ks-snow-squish 4.2s ease-in-out infinite"
-                    : undefined,
-              }}
-            >
-              <ellipse cx="66" cy="386" rx="36" ry="30" fill="#ffffff" stroke="#cfe2f7" strokeWidth="3" />
+          {/* 问题雪球（无有效录音时完全隐藏；滚动时位移、旋转纹理与体积放大清晰可见） */}
+          {activeSnowball && (
+            <g onClick={onTapSnowballAction} className="cursor-pointer">
+              <ellipse
+                cx={snowCx}
+                cy="414"
+                rx={42 * snowScale}
+                ry={9 * snowScale}
+                fill="#8bb6e8"
+                opacity="0.28"
+              />
+              <g
+                transform={`translate(${snowCx}, ${snowCy}) scale(${snowScale}) rotate(${snowRotDeg})`}
+              >
+                <circle cx="0" cy="0" r="36" fill="#ffffff" stroke="#cfe2f7" strokeWidth="3" />
+                <circle cx="-14" cy="-12" r="6" fill="#dbeafe" opacity="0.85" />
+                <circle cx="15" cy="10" r="7" fill="#e0f2fe" opacity="0.9" />
+                <path
+                  d="M -22 6 Q 0 -10 22 6"
+                  fill="none"
+                  stroke="#bfdbfe"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                />
+              </g>
             </g>
-            {snowTier >= 2 && (
-              <g
-                style={{
-                  transformOrigin: "66px 334px",
-                  animation:
-                    snowTier === 2 && idleMode === "pat"
-                      ? "ks-snow-squish 4.2s ease-in-out infinite"
-                      : undefined,
-                }}
-              >
-                <ellipse cx="66" cy="334" rx="28" ry="24" fill="#ffffff" stroke="#cfe2f7" strokeWidth="3" />
-              </g>
-            )}
-            {snowTier >= 3 && (
-              <g
-                style={{
-                  transformOrigin: "66px 290px",
-                  animation:
-                    idleMode === "pat" ? "ks-snow-squish 4.2s ease-in-out infinite" : undefined,
-                }}
-              >
-                <circle cx="66" cy="290" r="20" fill="#ffffff" stroke="#cfe2f7" strokeWidth="3" />
-                <circle cx="60" cy="288" r="2.4" fill="#1e2430" />
-                <circle cx="72" cy="288" r="2.4" fill="#1e2430" />
-              </g>
-            )}
-          </g>
+          )}
 
-          {/* Standing Liu Kanshan Group (3/4 Photo-4 Silhouette!) */}
+          {/* STANDING 2D LIU KANSHAN */}
           <g
             style={{
-              transformOrigin: "220px 380px",
-              transition: "transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1)",
-              transform:
-                squish === "pat" || isHuntingTreasure
-                  ? "scale(1.06, 0.93) translateY(8px)"
-                  : "scale(1, 1)",
+              transformOrigin: "220px 385px",
+              transition: isRollingSnowball
+                ? "none"
+                : "transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+              transform: bodyTransform,
             }}
           >
             <g
               style={{
                 transformOrigin: "220px 380px",
                 animation:
-                  idleMode === "sway"
-                    ? "ks-sway-dance 1.8s ease-in-out infinite"
-                    : "ks-breathe 3.4s ease-in-out infinite",
+                  rxnId === "body_fluff_shake"
+                    ? "ks2d-shake 0.48s ease-in-out 2"
+                    : "ks2d-breathe 3.4s ease-in-out infinite",
               }}
             >
-              {/* Round White Pom-Pom Tail at Lower Back (Photo 3 & 4!) */}
+              {/* Tail */}
               <g
+                onClick={() => handleZoneClick("body")}
+                className="cursor-pointer"
                 style={{
                   transformOrigin: "156px 298px",
-                  animation: "ks-tail 2.1s ease-in-out infinite",
+                  animation: "ks2d-tail 2.1s ease-in-out infinite",
                 }}
               >
-                <circle
-                  cx="134"
-                  cy="300"
-                  r="24"
-                  fill="#f6faff"
-                  stroke="#cfdff2"
-                  strokeWidth="3"
-                />
+                <circle cx="134" cy="300" r="24" fill="#f6faff" stroke="#cfdff2" strokeWidth="3" />
               </g>
 
-              {/* Sturdy Charcoal-Black Standing Legs + Plump Rounded Boots! */}
-              <g fill="#1f242e">
-                {/* Left leg & boot */}
+              {/* Legs */}
+              <g fill="#1f242e" onClick={() => handleZoneClick("body")} className="cursor-pointer">
                 <rect x="184" y="338" width="22" height="68" rx="10" />
                 <ellipse cx="198" cy="408" rx="20" ry="13" />
-                {/* Right leg & boot */}
                 <rect x="234" y="338" width="22" height="68" rx="10" />
                 <ellipse cx="250" cy="408" rx="21" ry="13" />
               </g>
 
-              {/* Left Charcoal Arm + 4-Fingered Hand (Waves in Photo-4 pose or pats air beside snow!) */}
+              {/* Left Arm */}
               <g
                 style={{
                   transformOrigin: "162px 226px",
-                  animation:
-                    idleMode === "wave"
-                      ? "ks-wave-hi 1.2s ease-in-out infinite"
-                      : "ks-pat-snow 4.2s ease-in-out infinite",
+                  transition: "transform 220ms ease",
+                  transform: isStretching
+                    ? "rotate(128deg)"
+                    : isRollingSnowball
+                    ? "rotate(38deg)"
+                    : "rotate(0deg)",
                 }}
               >
                 <path
@@ -455,14 +420,21 @@ export default function KanShanStage2D({
                   strokeLinecap="round"
                 />
                 <circle cx="129" cy="300" r="11" fill="#1f242e" />
-                <circle cx="138" cy="295" r="4.5" fill="#1f242e" />
-                <circle cx="121" cy="307" r="4.2" fill="#1f242e" />
-                <circle cx="128" cy="310" r="4.2" fill="#1f242e" />
-                <circle cx="135" cy="308" r="4.2" fill="#1f242e" />
               </g>
 
-              {/* Right Charcoal Arm + 4-Fingered Hand */}
-              <g>
+              {/* Right Arm + Feeding Fish */}
+              <g
+                style={{
+                  transformOrigin: "278px 232px",
+                  transition: "transform 220ms ease",
+                  transform:
+                    rxnId === "feeding_happy"
+                      ? "rotate(-88deg)"
+                      : isStretching
+                      ? "rotate(-118deg)"
+                      : "rotate(0deg)",
+                }}
+              >
                 <path
                   d="M278 232 Q294 268 290 310"
                   fill="none"
@@ -471,55 +443,85 @@ export default function KanShanStage2D({
                   strokeLinecap="round"
                 />
                 <circle cx="289" cy="314" r="10.5" fill="#1f242e" />
-                <circle cx="282" cy="321" r="4" fill="#1f242e" />
-                <circle cx="289" cy="323" r="4" fill="#1f242e" />
-                <circle cx="296" cy="320" r="4" fill="#1f242e" />
+                {(eq.includes("codfish_plush") || rxnId === "feeding_happy") && (
+                  <g transform="translate(292, 316) rotate(18)">
+                    <ellipse cx="12" cy="0" rx="16" ry="9" fill="#7dd3fc" stroke="#38bdf8" strokeWidth="2.2" />
+                    <polygon points="26,0 37,-8 37,8" fill="#38bdf8" />
+                    <circle cx="5" cy="-2" r="2" fill="#1e293b" />
+                  </g>
+                )}
               </g>
 
-              {/* Codfish Snack */}
-              {eq.includes("codfish_plush") && (
-                <g transform="translate(292, 316) rotate(18)">
-                  <ellipse cx="12" cy="0" rx="16" ry="9" fill="#7dd3fc" stroke="#38bdf8" strokeWidth="2.2" />
-                  <polygon points="26,0 37,-8 37,8" fill="#38bdf8" />
-                  <circle cx="5" cy="-2" r="2" fill="#1e293b" />
-                </g>
-              )}
+              {/* White Silhouette Visual */}
+              <path
+                d="
+                  M 176 116
+                  C 174 68, 190 60, 202 74
+                  C 210 84, 214 102, 218 112
+                  Q 230 110, 240 112
+                  C 246 96, 254 70, 266 72
+                  C 278 74, 282 98, 278 128
+                  C 292 164, 292 246, 288 304
+                  C 284 344, 256 356, 220 356
+                  C 180 356, 152 342, 152 298
+                  C 152 232, 160 162, 176 116
+                  Z
+                "
+                fill="url(#ksBody2d)"
+                stroke="#cfe0f5"
+                strokeWidth="3"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 218 152 C 252 146, 294 148, 304 176 C 310 202, 276 222, 232 214"
+                fill="#ffffff"
+                stroke="#d5e4f7"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
 
-              {/* Tall Pear-Cylinder White Body + Upright Fox Ears + 3/4 Upturned Snout (Photo 4!) */}
-              <g onClick={triggerPat} className="cursor-pointer">
-                <path
-                  d="
-                    M 176 116
-                    C 174 68, 190 60, 202 74
-                    C 210 84, 214 102, 218 112
-                    Q 230 110, 240 112
-                    C 246 96, 254 70, 266 72
-                    C 278 74, 282 98, 278 128
-                    C 292 164, 292 246, 288 304
-                    C 284 344, 256 356, 220 356
-                    C 180 356, 152 342, 152 298
-                    C 152 232, 160 162, 176 116
-                    Z
-                  "
-                  fill="url(#ksBody2d)"
-                  stroke="#cfe0f5"
-                  strokeWidth="3"
-                  strokeLinejoin="round"
-                />
+              {/* 透明精准 3 分区触摸热区：头顶 crown / 脸颊 cheek / 身体 body */}
+              <rect
+                x="164"
+                y="56"
+                width="124"
+                height="86"
+                fill="transparent"
+                className="cursor-pointer"
+                onClick={() => handleZoneClick("crown")}
+              >
+                <title>轻触头顶</title>
+              </rect>
+              <rect
+                x="160"
+                y="142"
+                width="105"
+                height="76"
+                fill="transparent"
+                className="cursor-pointer"
+                onClick={() => handleZoneClick("cheek")}
+              >
+                <title>轻触脸颊</title>
+              </rect>
+              <rect
+                x="148"
+                y="218"
+                width="146"
+                height="142"
+                fill="transparent"
+                className="cursor-pointer"
+                onClick={() => handleZoneClick("body")}
+              >
+                <title>轻触身体</title>
+              </rect>
 
-                {/* Sculpted Upturned Conical Snout Mound (Photo 3 & 4!) */}
-                <path
-                  d="M 218 152 C 252 146, 294 148, 304 176 C 310 202, 276 222, 232 214"
-                  fill="#ffffff"
-                  stroke="#d5e4f7"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                />
-              </g>
-
-              {/* Crisp Oval Bead Eyes */}
-              <g transform={`translate(${faceX}, ${faceY})`} onClick={triggerPat} className="cursor-pointer">
-                {isSmiling ? (
+              {/* Eyes */}
+              <g
+                transform={`translate(${faceX}, ${faceY})`}
+                onClick={() => handleZoneClick("cheek")}
+                className="cursor-pointer"
+              >
+                {showHappyArcEye ? (
                   <path
                     d="M192 166 Q200 156 208 166"
                     fill="none"
@@ -527,10 +529,26 @@ export default function KanShanStage2D({
                     strokeWidth="4.4"
                     strokeLinecap="round"
                   />
-                ) : isBlinking ? (
-                  <line x1="194" y1="164" x2="206" y2="164" stroke="#1b2029" strokeWidth="3.8" strokeLinecap="round" />
+                ) : isBlinking ||
+                  rxnId === "cheek_tilt_squint" ||
+                  rxnId === "nose_wrinkle_blink" ? (
+                  <line
+                    x1="193"
+                    y1="164"
+                    x2="207"
+                    y2="164"
+                    stroke="#1b2029"
+                    strokeWidth="3.8"
+                    strokeLinecap="round"
+                  />
                 ) : (
-                  <ellipse cx="200" cy="164" rx="4.8" ry="6.8" fill="#181d26" />
+                  <ellipse
+                    cx="200"
+                    cy="164"
+                    rx="4.8"
+                    ry={isRecordingNose ? 7.8 : 6.8}
+                    fill="#181d26"
+                  />
                 )}
 
                 {eq.includes("thick_glasses") && (
@@ -542,11 +560,13 @@ export default function KanShanStage2D({
                 )}
               </g>
 
-              {/* Big Seamless Charcoal-Black Nose Cap at Tip of Snout! */}
+              {/* Black Nose Hotspot (按住说话，松开结束) */}
               <g
                 transform={`translate(${faceX * 1.1}, ${faceY * 1.1})`}
-                onPointerDown={handleNoseDown}
-                onPointerUp={handleNoseUp}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onNosePointerDown();
+                }}
                 className="cursor-pointer"
               >
                 {isRecordingNose && (
@@ -555,30 +575,28 @@ export default function KanShanStage2D({
                     cy="176"
                     r="36"
                     fill="none"
-                    stroke="#60a5fa"
-                    strokeWidth="3.2"
+                    stroke="#3b82f6"
+                    strokeWidth="3.5"
                     strokeDasharray="6 6"
                   />
                 )}
                 <ellipse
                   cx="286"
                   cy="176"
-                  rx="26"
-                  ry="25"
+                  rx={rxnId === "nose_wrinkle_blink" ? 29 : 26}
+                  ry={rxnId === "nose_wrinkle_blink" ? 21 : 25}
                   transform="rotate(-10 286 176)"
                   fill="#1b2029"
                 />
               </g>
 
-              {/* Optional Knitted Scarf */}
               {eq.includes("zhihu_scarf") && (
-                <g>
+                <g pointerEvents="none">
                   <path
                     d="M158 214 Q222 232 282 216 L280 238 Q222 254 160 236 Z"
                     fill="#4a8df8"
                     stroke="#3b76d4"
                     strokeWidth="2.4"
-                    strokeLinejoin="round"
                   />
                   <rect
                     x="234"
@@ -588,25 +606,21 @@ export default function KanShanStage2D({
                     rx="9"
                     transform="rotate(-8 234 228)"
                     fill="#3b82f6"
-                    stroke="#2f6bc4"
-                    strokeWidth="2"
                   />
                 </g>
               )}
 
-              {/* Optional Beanie */}
               {eq.includes("camp_beanie") && (
-                <g>
+                <g pointerEvents="none">
                   <circle cx="228" cy="70" r="9.5" fill="#fbbf24" />
                   <path d="M198 106 C200 78, 256 78, 258 106 Z" fill="#313b4e" />
                   <rect x="195" y="102" width="66" height="12" rx="6" fill="#fbbf24" />
                 </g>
               )}
 
-              {/* Optional Earmuffs */}
               {eq.includes("ear_muffs") && (
-                <g>
-                  <path d="M174 114 Q228 84 278 116" fill="none" stroke="#93c5fd" strokeWidth="5.5" strokeLinecap="round" />
+                <g pointerEvents="none">
+                  <path d="M174 114 Q228 84 278 116" fill="none" stroke="#93c5fd" strokeWidth="5.5" />
                   <circle cx="172" cy="120" r="14" fill="#fda4af" stroke="#fb7185" strokeWidth="2" />
                   <circle cx="280" cy="120" r="14" fill="#fda4af" stroke="#fb7185" strokeWidth="2" />
                 </g>
@@ -615,6 +629,76 @@ export default function KanShanStage2D({
           </g>
         </svg>
       </div>
+
+      {/* 鼻子热区提示与录音计时 */}
+      <div className="pointer-events-none absolute left-1/2 top-[38%] translate-x-[26px] z-20">
+        {isRecordingNose ? (
+          <div className="px-3 py-1 rounded-full bg-[#2563eb]/92 text-white text-[11.5px] font-bold shadow-md flex items-center gap-1.5 whitespace-nowrap">
+            <span className="w-2 h-2 rounded-full bg-[#fca5a5] animate-ping" />
+            <span>聆听中 {recordingSec}s · 松开结束</span>
+          </div>
+        ) : isPressingNose ? (
+          <div className="px-2.5 py-1 rounded-full bg-[#3b82f6]/90 text-white text-[11px] font-bold shadow-xs whitespace-nowrap">
+            继续按住开始录音…
+          </div>
+        ) : (
+          <div className="px-2.5 py-0.5 rounded-full bg-white/84 backdrop-blur-xs border border-white text-[#6e4720] text-[10.5px] font-semibold shadow-2xs whitespace-nowrap">
+            鼻头：按住说话，松开结束
+          </div>
+        )}
+      </div>
+
+      {/* 2D 问题雪球状态浮标 */}
+      {activeSnowball && !isRollingSnowball && (
+        <div className="absolute left-[18%] sm:left-[26%] bottom-[25%] z-20 flex flex-col items-center">
+          {activeSnowball.status === "pending_organize" ||
+          activeSnowball.status === "organizing" ? (
+            <div className="px-3 py-1.5 rounded-full bg-white/94 border border-[#dbeafe] shadow-md text-[12px] font-bold text-[#3b7dd8] flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-[#60a5fa] animate-pulse" />
+              <span>正在整理…</span>
+            </div>
+          ) : activeSnowball.status === "pending_review" ||
+            activeSnowball.status === "publish_failed" ? (
+            <button
+              onClick={onTapSnowballAction}
+              className="px-3.5 py-1.5 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white text-[12.5px] font-bold shadow-[0_4px_14px_rgba(37,99,235,0.35)] cursor-pointer active:scale-95 transition whitespace-nowrap"
+            >
+              查看问题 ›
+            </button>
+          ) : activeSnowball.status === "publishing" ? (
+            <div className="px-3 py-1.5 rounded-full bg-[#eff6ff] text-[#2563eb] text-[12px] font-bold shadow-xs whitespace-nowrap">
+              发布中…
+            </div>
+          ) : activeSnowball.status === "organize_failed" ? (
+            <button
+              onClick={onTapSnowballAction}
+              className="px-3 py-1.5 rounded-full bg-[#fef2f2] border border-[#fecaca] text-[#dc2626] text-[12px] font-bold shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              整理失败 · 点击重试
+            </button>
+          ) : activeSnowball.status === "insufficient_material" ? (
+            <button
+              onClick={onTapSnowballAction}
+              className="px-3 py-1.5 rounded-full bg-[#fffbeb] border border-[#fde68a] text-[#b45309] text-[11.5px] font-bold shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              素材不足 · 再说几句
+            </button>
+          ) : (
+            <button
+              onClick={onTapSnowballAction}
+              className="px-3 py-1 rounded-full bg-white/90 text-[#15803d] text-[11.5px] font-bold shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              已发布 ✓
+            </button>
+          )}
+        </div>
+      )}
+
+      {isRollingSnowball && (
+        <div className="pointer-events-none absolute left-1/2 bottom-[26%] -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-white/92 text-[#3b7dd8] text-[12px] font-bold shadow-sm whitespace-nowrap">
+          正在滚雪球并整理问题…
+        </div>
+      )}
     </div>
   );
 }

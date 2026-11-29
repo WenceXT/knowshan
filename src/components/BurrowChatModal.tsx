@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { withPetName } from "@/lib/demo-config";
 import { ChatSession, DollVoiceRecord, KnowShanStore } from "@/types/knowshan";
 import {
   apiContinueFromDollVoice,
@@ -13,21 +14,34 @@ import {
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
+const QUICK_CHAT_EXAMPLES = [
+  "今天开组会有点紧张，想跟你说说话缓一缓",
+  "晚上一个人待在屋里，陪我随便唠两句吧",
+];
+
 interface BurrowChatModalProps {
   store: KnowShanStore;
   isFullWindow: boolean;
+  isRecordingShared: boolean;
+  isPressingShared: boolean;
+  recordingSecShared: number;
+  onHoldSpeakStart: (sessionId?: string) => void;
   onStoreChange: (next: KnowShanStore) => void;
   onClose: () => void;
-  onGenerateSnowballFromSession: (sessionId: string) => void;
+  onPackLinkedVoiceSnowball: (snowballId: string) => void;
   showToast: (msg: string) => void;
 }
 
 export default function BurrowChatModal({
   store,
   isFullWindow,
+  isRecordingShared,
+  isPressingShared,
+  recordingSecShared,
+  onHoldSpeakStart,
   onStoreChange,
   onClose,
-  onGenerateSnowballFromSession,
+  onPackLinkedVoiceSnowball,
   showToast,
 }: BurrowChatModalProps) {
   const [sidebarTab, setSidebarTab] = useState<"sessions" | "doll_voices">("sessions");
@@ -35,39 +49,24 @@ export default function BurrowChatModal({
   const [searchQuery, setSearchQuery] = useState("");
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
-
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordSec, setRecordSec] = useState(0);
-  const [pendingAudioUrl, setPendingAudioUrl] = useState<string | undefined>(undefined);
   const [playingId, setPlayingId] = useState<string | null>(null);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const speechRecRef = useRef<any>(null);
-  const mediaRecRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
+  const petName = store.pet.name;
   const activeSession: ChatSession =
     store.chatSessions.find((s) => s.id === store.activeSessionId) ||
     store.chatSessions[0];
 
+  // 查找当前会话是否关联了「已保存的有效录音记录」（第四节：只有关联已保存有效录音记录时才能进入整理）
+  const linkedVoiceRecord = activeSession?.linkedVoiceId
+    ? store.dollVoiceRecords.find((v) => v.id === activeSession.linkedVoiceId)
+    : undefined;
+
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeSession?.id, activeSession?.messages.length, sending]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      try {
-        speechRecRef.current?.stop();
-        mediaRecRef.current?.stop();
-      } catch {
-        // ignore
-      }
-    };
-  }, []);
 
   const qLower = searchQuery.trim().toLowerCase();
   const filteredSessions = store.chatSessions.filter(
@@ -80,98 +79,16 @@ export default function BurrowChatModal({
     (v) => !qLower || v.transcript.toLowerCase().includes(qLower)
   );
 
-  const startVoiceRecording = async () => {
-    setRecordSec(0);
-    setIsRecording(true);
-    timerRef.current = setInterval(() => setRecordSec((p) => p + 1), 1000);
-
-    if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioChunksRef.current = [];
-        const mr = new MediaRecorder(stream);
-        mr.ondataavailable = (ev) => {
-          if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
-        };
-        mr.onstop = () => {
-          stream.getTracks().forEach((t) => t.stop());
-          if (audioChunksRef.current.length > 0) {
-            const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-            setPendingAudioUrl(URL.createObjectURL(blob));
-          }
-        };
-        mr.start();
-        mediaRecRef.current = mr;
-      } catch {
-        // fallback cleanly to text
-      }
-    }
-
-    if (typeof window !== "undefined") {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SR) {
-        try {
-          const rec = new SR();
-          rec.lang = "zh-CN";
-          rec.continuous = true;
-          rec.interimResults = true;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          rec.onresult = (e: any) => {
-            let t = "";
-            for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
-            if (t) setInputText(t);
-          };
-          rec.start();
-          speechRecRef.current = rec;
-        } catch {
-          // ignore
-        }
-      }
-    }
-  };
-
-  const stopVoiceRecording = (cancel = false) => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    try {
-      speechRecRef.current?.stop();
-      mediaRecRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    setIsRecording(false);
-    if (cancel) {
-      setPendingAudioUrl(undefined);
-      setRecordSec(0);
-      return;
-    }
-    if (!inputText.trim()) {
-      setInputText("刚忙完松了一口气，想进树洞跟看山随便唠两句。");
-    }
-  };
-
-  const handleSend = async () => {
-    const text = inputText.trim();
+  const handleSendText = async (overrideText?: string) => {
+    const text = (overrideText ?? inputText).trim();
     if (!text || sending) return;
     setSending(true);
-    const wasVoice = Boolean(pendingAudioUrl || recordSec > 0);
-    const dur = recordSec || undefined;
-    const url = pendingAudioUrl;
-    setInputText("");
-    setPendingAudioUrl(undefined);
-    setRecordSec(0);
+    if (!overrideText) setInputText("");
 
     try {
       const res = await apiSendBurrowMessage({
         sessionId: activeSession?.id,
         content: text,
-        inputType: wasVoice ? "voice" : "text",
-        source: "web",
-        audioUrl: url,
-        durationSec: dur,
       });
       onStoreChange(res.store);
     } finally {
@@ -203,15 +120,26 @@ export default function BurrowChatModal({
       utter.onerror = () => setPlayingId(null);
       window.speechSynthesis.speak(utter);
     } else {
-      setTimeout(() => setPlayingId(null), 2000);
+      setTimeout(() => setPlayingId(null), 1800);
     }
   };
 
   const handleContinueFromVoice = (v: DollVoiceRecord) => {
     const res = apiContinueFromDollVoice(v.id);
     onStoreChange(res.store);
+    setSidebarTab("sessions");
     setDrawerOpen(false);
-    showToast("已接着玩偶录音继续聊天");
+    showToast("已定位到该条录音关联的树洞会话");
+  };
+
+  const handleTryRollIntoSnowball = () => {
+    if (!linkedVoiceRecord) {
+      showToast(
+        "普通文字聊天不会生成雪球；请先按住下方「按住说话」（或按住鼻子）录一段语音并保存记录哦"
+      );
+      return;
+    }
+    onPackLinkedVoiceSnowball(linkedVoiceRecord.snowballId);
   };
 
   const showStaticSidebar = isFullWindow;
@@ -219,7 +147,9 @@ export default function BurrowChatModal({
   return (
     <div
       className="absolute inset-0 z-40 bg-[#273e59]/22 backdrop-blur-[3px] flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
+      onClick={() => {
+        if (!isRecordingShared && !isPressingShared) onClose();
+      }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -227,9 +157,7 @@ export default function BurrowChatModal({
           isFullWindow ? "h-[86vh] max-w-[820px] rounded-[32px]" : "h-[85%] rounded-t-[34px]"
         } bg-[#f7faff]/98 border border-white shadow-[0_18px_50px_rgba(38,70,112,0.22)] flex overflow-hidden relative`}
       >
-        {/* =============================================================== */}
-        {/* CLEAN SIDEBAR (Static in wide full-window; Slide-over in phone) */}
-        {/* =============================================================== */}
+        {/* SIDEBAR */}
         <div
           className={`${
             drawerOpen
@@ -263,7 +191,7 @@ export default function BurrowChatModal({
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索记录…"
+            placeholder="搜索私人记录…"
             className="w-full px-3.5 py-1.5 rounded-full bg-white text-[12px] text-[#4c3b2e] placeholder:text-[#9cb0c6] focus:outline-none"
           />
 
@@ -286,7 +214,7 @@ export default function BurrowChatModal({
                   : "text-[#7a8da3]"
               }`}
             >
-              玩偶声音 ({store.dollVoiceRecords.length})
+              语音记录 ({store.dollVoiceRecords.length})
             </button>
           </div>
 
@@ -323,19 +251,17 @@ export default function BurrowChatModal({
                         </button>
                       </div>
                       <p className="text-[11px] text-[#7f92a8] truncate mt-0.5">
-                        {lastMsg?.content || "新对话"}
+                        {withPetName(lastMsg?.content || "新对话", petName)}
                       </p>
                     </div>
                   );
                 })
-              : filteredVoices.map((v) => (
-                  <div
-                    key={v.id}
-                    className="p-2.5 rounded-[16px] bg-white/90 space-y-1.5"
-                  >
+              : filteredVoices.length > 0
+              ? filteredVoices.map((v) => (
+                  <div key={v.id} className="p-2.5 rounded-[16px] bg-white/90 space-y-1.5">
                     <div className="flex items-center justify-between text-[10.5px] text-[#8ea2ba]">
                       <span className="font-bold text-[#b46914]">
-                        玩偶录音 · {v.durationSec}&quot;
+                        {v.sourceLabel} · {v.durationSec}&quot;
                       </span>
                       <button
                         onClick={() => onStoreChange(apiDeleteDollVoice(v.id))}
@@ -344,6 +270,11 @@ export default function BurrowChatModal({
                         ×
                       </button>
                     </div>
+                    {v.isSimulatedTranscript && (
+                      <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                        演示模拟转写
+                      </span>
+                    )}
                     <p className="text-[12px] text-[#4c3b2e] line-clamp-2 leading-snug">
                       {v.transcript}
                     </p>
@@ -355,22 +286,31 @@ export default function BurrowChatModal({
                         {playingId === v.id ? "■ 停止" : "▶ 听原声"}
                       </button>
                       <button
-                        onClick={() => handleContinueFromVoice(v)}
+                        onClick={() => onPackLinkedVoiceSnowball(v.snowballId)}
                         className="px-2.5 py-0.5 rounded-full bg-[#e8f2ff] text-[#3b7dd8] text-[11px] font-bold cursor-pointer"
                       >
-                        接着聊 ›
+                        查看雪球 ›
                       </button>
                     </div>
+                    <button
+                      onClick={() => handleContinueFromVoice(v)}
+                      className="text-[10.5px] text-[#647890] hover:underline cursor-pointer"
+                    >
+                      定位会话 ›
+                    </button>
                   </div>
-                ))}
+                ))
+              : (
+                  <div className="p-3 rounded-[14px] bg-white/70 text-[11.5px] text-[#7a8da3]">
+                    还没有已保存的有效录音记录。按住下方「按住说话」或首页鼻头即可录制。
+                  </div>
+                )}
           </div>
         </div>
 
-        {/* =============================================================== */}
-        {/* MAIN COMPANION CHAT AREA                                        */}
-        {/* =============================================================== */}
+        {/* MAIN CHAT AREA */}
         <div className="flex-1 flex flex-col min-w-0 bg-gradient-to-b from-[#f9fbff] to-[#eff6ff]">
-          {/* Clean Single-Row Top Bar */}
+          {/* Top Bar */}
           <div className="px-4 py-3 bg-white/85 backdrop-blur-md border-b border-[#e8f0fb] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -378,7 +318,6 @@ export default function BurrowChatModal({
                 className={`${
                   showStaticSidebar ? "md:hidden" : ""
                 } w-8 h-8 rounded-full bg-[#edf4fc] text-[#4a7ec7] flex items-center justify-center shrink-0 cursor-pointer`}
-                title="历史与玩偶语音"
               >
                 <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                   <line x1="3.5" y1="6" x2="16.5" y2="6" />
@@ -392,20 +331,29 @@ export default function BurrowChatModal({
                 <img src={`${BASE_PATH}/kanshan-anim/wave.gif`} alt="" className="w-8 h-8 object-cover" />
               </div>
 
-              <span className="text-[14.5px] font-bold text-[#5a3d20] truncate">
-                {activeSession?.title || "树洞"}
-              </span>
+              <div className="min-w-0">
+                <div className="text-[14px] font-bold text-[#5a3d20] truncate">
+                  {activeSession?.title || `${petName}的树洞`}
+                </div>
+                <div className="text-[10.5px] text-[#7a8da3] truncate">
+                  {linkedVoiceRecord
+                    ? "已关联有效语音记录 · 可团进雪球"
+                    : `与 ${petName} 日常文字陪伴`}
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {activeSession && (
-                <button
-                  onClick={() => onGenerateSnowballFromSession(activeSession.id)}
-                  className="px-3 py-1.5 rounded-full bg-[#edf4fc] hover:bg-[#dfeafa] text-[#4a7ec7] text-[12px] font-bold cursor-pointer"
-                >
-                  团成雪球
-                </button>
-              )}
+              <button
+                onClick={handleTryRollIntoSnowball}
+                className={`px-3 py-1.5 rounded-full text-[12px] font-bold cursor-pointer transition ${
+                  linkedVoiceRecord
+                    ? "bg-[#3b82f6] text-white shadow-2xs"
+                    : "bg-[#edf4fc] text-[#6d85a3]"
+                }`}
+              >
+                团进雪球里
+              </button>
               <button
                 onClick={onClose}
                 className="w-8 h-8 rounded-full bg-[#eef3fa] hover:bg-[#e2ebf7] flex items-center justify-center text-[#75889e] cursor-pointer"
@@ -441,88 +389,95 @@ export default function BurrowChatModal({
                         : "bg-white text-[#4c3b2e] shadow-[0_2px_10px_rgba(140,170,210,0.1)] rounded-bl-[6px]"
                     }`}
                   >
-                    {(m.source === "doll" || m.inputType === "voice") && (
-                      <button
-                        onClick={() => handlePlayVoice(m.id, m.content, m.audioUrl)}
-                        className={`flex items-center gap-1.5 text-[11px] font-bold mb-1 ${
-                          isUser ? "text-white/90" : "text-[#4a7ec7]"
-                        } cursor-pointer`}
-                      >
-                        <span>{playingId === m.id ? "■ 停止" : "▶ 语音"}</span>
-                        {m.durationSec && <span>{m.durationSec}&quot;</span>}
-                      </button>
+                    {m.inputType === "voice" && (
+                      <div className="flex items-center gap-2 mb-1">
+                        <button
+                          onClick={() => handlePlayVoice(m.id, m.content, m.audioUrl)}
+                          className={`flex items-center gap-1 text-[11px] font-bold ${
+                            isUser ? "text-white/95" : "text-[#4a7ec7]"
+                          } cursor-pointer`}
+                        >
+                          <span>{playingId === m.id ? "■ 停止" : "▶ 语音记录"}</span>
+                          {m.durationSec && <span>{m.durationSec}&quot;</span>}
+                        </button>
+                        {m.isSimulatedTranscript && (
+                          <span className="px-1.5 py-0.2 rounded bg-white/25 text-[10px]">
+                            演示模拟转写
+                          </span>
+                        )}
+                      </div>
                     )}
-                    <div className="whitespace-pre-wrap">{m.content}</div>
+                    <div className="whitespace-pre-wrap">
+                      {isUser ? m.content : withPetName(m.content, petName)}
+                    </div>
                   </div>
                 </div>
               );
             })}
 
             {sending && (
-              <div className="text-[12px] text-[#8ea2ba] pl-9">看山正在听…</div>
+              <div className="text-[12px] text-[#8ea2ba] pl-9">{petName}正在听…</div>
             )}
             <div ref={scrollEndRef} />
           </div>
 
-          {/* Clean Input Bar */}
-          <div className="p-3 bg-white/90 border-t border-[#e8f0fb]">
-            {isRecording ? (
-              <div className="flex items-center justify-between px-4 py-2 rounded-full bg-[#e8f2ff]">
-                <div className="flex items-center gap-2 text-[12.5px] font-bold text-[#2563eb]">
-                  <span className="w-2 h-2 rounded-full bg-[#ef4444] animate-pulse" />
-                  <span>正在听（{recordSec}s）…</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => stopVoiceRecording(false)}
-                    className="px-3 py-1 rounded-full bg-[#63a4f7] text-white text-[12px] font-bold cursor-pointer"
-                  >
-                    完成
-                  </button>
-                  <button
-                    onClick={() => stopVoiceRecording(true)}
-                    className="text-[12px] text-[#75889e] px-2 cursor-pointer"
-                  >
-                    取消
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={startVoiceRecording}
-                  title="语音输入"
-                  className="w-10 h-10 rounded-full bg-[#edf4fc] hover:bg-[#dfeafa] text-[#4a7ec7] flex items-center justify-center shrink-0 cursor-pointer transition"
-                >
-                  <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                    <rect x="9" y="3" width="6" height="11" rx="3" />
-                    <path d="M5 11a7 7 0 0 0 14 0" />
-                    <line x1="12" y1="18" x2="12" y2="21" />
-                  </svg>
-                </button>
+          {/* 快捷聊天示例（第四节：树洞快捷示例和普通文字输入继续用于原有日常陪伴体验） */}
+          <div className="px-3 pt-2 bg-white/80 flex items-center gap-1.5 overflow-x-auto">
+            {QUICK_CHAT_EXAMPLES.map((ex, i) => (
+              <button
+                key={i}
+                onClick={() => handleSendText(ex)}
+                className="px-2.5 py-1 rounded-full bg-[#f1f6fd] hover:bg-[#e3eefc] text-[11px] text-[#5c728d] whitespace-nowrap cursor-pointer"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
 
-                <input
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSend();
-                    }
-                  }}
-                  placeholder="跟看山随便聊聊…"
-                  className="flex-1 rounded-full bg-[#f3f7fd] px-4 py-2.5 text-[13.5px] text-[#3f3125] placeholder:text-[#9cb0c6] focus:outline-none focus:bg-white"
-                />
+          {/* 共用按住说话逻辑 + 普通文字输入栏 */}
+          <div className="p-3 bg-white/92 border-t border-[#e8f0fb] space-y-2">
+            <div className="flex items-center gap-2">
+              <button
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  onHoldSpeakStart(activeSession?.id);
+                }}
+                className={`px-3.5 py-2.5 rounded-full text-[12.5px] font-bold shrink-0 cursor-pointer transition select-none ${
+                  isRecordingShared
+                    ? "bg-[#2563eb] text-white shadow-md animate-pulse"
+                    : isPressingShared
+                    ? "bg-[#60a5fa] text-white"
+                    : "bg-[#e8f2ff] hover:bg-[#dbeafe] text-[#2563eb]"
+                }`}
+              >
+                {isRecordingShared
+                  ? `聆听中 ${recordingSecShared}s · 松开结束`
+                  : isPressingShared
+                  ? "继续按住…"
+                  : "按住说话"}
+              </button>
 
-                <button
-                  disabled={!inputText.trim() || sending}
-                  onClick={handleSend}
-                  className="px-4 py-2.5 rounded-full bg-[#63a4f7] disabled:opacity-40 text-white text-[13px] font-bold shrink-0 cursor-pointer transition"
-                >
-                  发送
-                </button>
-              </div>
-            )}
+              <input
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSendText();
+                  }
+                }}
+                placeholder={`跟 ${petName} 打字聊聊…`}
+                className="flex-1 rounded-full bg-[#f3f7fd] px-4 py-2.5 text-[13.5px] text-[#3f3125] placeholder:text-[#9cb0c6] focus:outline-none focus:bg-white"
+              />
+
+              <button
+                disabled={!inputText.trim() || sending}
+                onClick={() => handleSendText()}
+                className="px-4 py-2.5 rounded-full bg-[#63a4f7] disabled:opacity-40 text-white text-[13px] font-bold shrink-0 cursor-pointer transition"
+              >
+                发送
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -2,9 +2,35 @@ import fs from "fs";
 import path from "path";
 import { KnowShanStore } from "@/types/knowshan";
 import { createInitialStore } from "@/lib/seed";
+import { DEMO_CONFIG, getBeijingDateString } from "@/lib/demo-config";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
+
+function ensureV11Store(rawObj: Partial<KnowShanStore>): KnowShanStore {
+  const fresh = createInitialStore();
+  if (rawObj.schemaVersion !== 11) {
+    if (rawObj.persona?.nickname) fresh.persona.nickname = rawObj.persona.nickname;
+    if (rawObj.persona?.mbti) fresh.persona.mbti = rawObj.persona.mbti;
+    if (typeof rawObj.pet?.exp === "number") {
+      fresh.pet.exp = rawObj.pet.exp;
+      fresh.pet.level = Math.floor(fresh.pet.exp / 120) + 1;
+    }
+    if (typeof rawObj.pet?.name === "string" && rawObj.pet.name.trim()) {
+      fresh.pet.name = rawObj.pet.name.trim();
+    }
+    return fresh;
+  }
+
+  const s = rawObj as KnowShanStore;
+  const todayBj = getBeijingDateString();
+  if (!s.pet.name) s.pet.name = DEMO_CONFIG.DEFAULT_PET_NAME;
+  if (s.pet.touchXpDate !== todayBj) {
+    s.pet.touchXpDate = todayBj;
+    s.pet.dailyTouchXp = 0;
+  }
+  return s;
+}
 
 export function readStore(): KnowShanStore {
   try {
@@ -17,7 +43,7 @@ export function readStore(): KnowShanStore {
       return initial;
     }
     const raw = fs.readFileSync(STORE_PATH, "utf-8");
-    return JSON.parse(raw) as KnowShanStore;
+    return ensureV11Store(JSON.parse(raw));
   } catch {
     return createInitialStore();
   }
