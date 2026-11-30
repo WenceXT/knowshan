@@ -8,7 +8,7 @@ export const DEMO_CONFIG = {
   MIN_RECORD_SEC: 1.0, // 有效录音最短时长：1 秒
   MAX_RECORD_SEC: 60, // 单次录音最长时长：60 秒
   IDLE_BEFORE_ROLL_MS: 3000, // 确认保存记录后，角色连续空闲 3 秒起播滚雪球
-  ROLL_ANIM_DURATION_MS: 3600, // 蹲下聚雪 + 推雪球滚动变大动画总时长
+  ROLL_ANIM_DURATION_MS: 4000, // 转身走位 + 蹲下聚雪 + 推雪球滚动变大 + 停稳起身总时长
 
   // 触摸经验与自然日上限（北京时间 UTC+8 零点重置）
   TOUCH_XP_PER_TAP: 2, // 每次有效轻触 +2 XP

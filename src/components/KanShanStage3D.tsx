@@ -43,8 +43,8 @@ export interface KanShanStage3DProps {
 }
 
 const TREASURE_SPOTS: [number, number, number][] = [
-  [0.36, -1.274, 1.04],
-  [0.68, -1.274, 0.60],
+  [0.62, -1.274, 1.06],
+  [0.92, -1.274, 0.58],
   [-0.64, -0.738, -1.20],
 ];
 
@@ -472,7 +472,7 @@ export default function KanShanStage3D({
     });
 
     const snowBallGroup = new THREE.Group();
-    snowBallGroup.position.set(-0.58, rugTopY + baseSnowRadius, 0.28);
+    snowBallGroup.position.set(-0.66, rugTopY + baseSnowRadius * 1.04, 0.24);
     snowBallGroup.visible = false;
     roomGroup.add(snowBallGroup);
 
@@ -482,15 +482,15 @@ export default function KanShanStage3D({
     snowSphere.name = "snowman";
     snowBallGroup.add(snowSphere);
 
-    // 立体小雪块凸起，让滚动旋转更加明显直观
+    // 贴合球面外沿的浅雪块凸起（严格控制在球半径之内，清晰表现滚动且绝不产生隐形外刺）
     const fleckMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.7 });
     [
-      [0.16, 0.12, 0.12],
-      [-0.15, 0.11, 0.14],
-      [0.05, -0.17, 0.15],
-      [-0.12, -0.11, -0.16],
+      [0.142, 0.105, 0.105],
+      [-0.135, 0.10, 0.122],
+      [0.045, -0.152, 0.132],
+      [-0.108, -0.098, -0.142],
     ].forEach(([fx, fy, fz]) => {
-      const fleck = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 10), fleckMat);
+      const fleck = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), fleckMat);
       fleck.position.set(fx, fy, fz);
       fleck.name = "snowman";
       snowBallGroup.add(fleck);
@@ -866,15 +866,49 @@ export default function KanShanStage3D({
       }
 
       // =========================================================
-      // SNOWBALL VISIBILITY & SQUAT-GATHER -> PUSH-ROLL-GROW CHOREOGRAPHY
+      // SNOWBALL VISIBILITY & ZERO-CLIPPING 4-PHASE ROLL CHOREOGRAPHY
       // =========================================================
       let targetCharX = baseCharX;
       let targetCharZ = 0.20;
       let targetBodyYaw = 0.24;
+      let rigPitch = 0;
       let bodyOffsetY = 0;
       let bodySwayX = 0;
 
-      // 普通无素材待机：眨眼 + 呼吸 + 周期性伸懒腰（每 12 秒一次约 2.2 秒的伸懒腰）
+      // 精确双骨骼下肢正向运动学：保证深蹲与迈步时最低支撑脚靴底 100% 贴合地毯表面，绝不陷入地板穿模
+      const legL1 = 0.138 * S;
+      const legL2 = 0.138 * S;
+      const hipLocalY = -0.455 * S;
+      const hipLocalZ = -0.005 * S;
+      const computeGroundedLegOffsetY = (
+        pitch: number,
+        hL: number,
+        kL: number,
+        hR: number,
+        kR: number
+      ): number => {
+        const dropL =
+          legL1 * Math.cos(pitch + hL) + legL2 * Math.cos(pitch + hL + kL);
+        const dropR =
+          legL1 * Math.cos(pitch + hR) + legL2 * Math.cos(pitch + hR + kR);
+        const maxLegDrop = Math.max(dropL, dropR);
+        const hipDeltaY =
+          hipLocalY * (Math.cos(pitch) - 1) - hipLocalZ * Math.sin(pitch);
+        return maxLegDrop - (legL1 + legL2) - hipDeltaY;
+      };
+
+      let rollHipL = 0;
+      let rollKneeL = 0;
+      let rollHipR = 0;
+      let rollKneeR = 0;
+      let rollArmShX = -0.06;
+      let rollArmShY = 0;
+      let rollArmShZ = 0.21;
+      let rollArmElX = -0.26;
+      let rollArmElZ = 0;
+      let rollPushBob = 0;
+
+      // 普通无素材待机：眨眼 + 呼吸 + 周期性伸懒腰
       const idleCycle = t % 12.0;
       const isStretching =
         !curSnow &&
@@ -885,67 +919,154 @@ export default function KanShanStage3D({
         idleCycle > 7.2 &&
         idleCycle < 9.4;
 
+      const handClearance = 0.338; // 双臂前伸越过胸口，四指手掌刚好贴在雪球表面推球，肚皮保持约 5cm 安全间距
+
       if (!curSnow) {
         snowBallGroup.visible = false;
         snowShadow.visible = false;
       } else if (rollState.active) {
-        snowBallGroup.visible = true;
-        snowShadow.visible = true;
         const p = Math.max(0, Math.min(1, rollState.progress));
 
-        if (p < 0.28) {
-          // 阶段 1：蹲下聚雪（0.00 -> 0.28）
-          const u = p / 0.28;
-          const sc = 0.20 + u * 0.20;
-          snowBallGroup.scale.setScalar(sc);
-          snowBallGroup.position.set(0.32, rugTopY + baseSnowRadius * sc, 0.30);
-          snowBallGroup.rotation.set(0, 0, u * 0.6);
-          snowShadow.position.x = 0.32;
-          snowShadow.scale.setScalar(sc * 0.9);
+        if (p < 0.18) {
+          // 阶段 A（0.00 -> 0.18）：先转身向右走位腾出空间，此时雪球未生成，彻底避免横穿踩球
+          snowBallGroup.visible = false;
+          snowShadow.visible = false;
+          const u = smoothstep(0, 0.18, p);
+          const gatherStartR = baseSnowRadius * 0.22;
+          const gatherCharX = -0.02 + gatherStartR + handClearance;
 
-          targetCharX = 0.50;
-          targetBodyYaw = -0.42;
-          bodyOffsetY = -0.22 * Math.sin(u * Math.PI * 0.5 + 0.3);
-        } else if (p < 0.88) {
-          // 阶段 2：推着小雪球往左移动，球随位移旋转滚动并明显变大（0.28 -> 0.88）
-          const u = (p - 0.28) / 0.60;
-          const easeU = u * u * (3 - 2 * u);
-          const sc = 0.40 + easeU * 0.72; // 体积显著放大到 1.12 倍
-          const sx = 0.32 - easeU * 0.90; // 从 +0.32 滚动移动到 -0.58
+          targetCharX = baseCharX + (gatherCharX - baseCharX) * u;
+          targetBodyYaw = 0.24 + (-1.38 - 0.24) * u;
+          rigPitch = 0.22 * u;
+
+          const step = Math.sin(u * Math.PI * 2);
+          const liftL = Math.max(0, step);
+          const liftR = Math.max(0, -step);
+          rollHipL = -0.18 * u - liftL * 0.26;
+          rollKneeL = 0.34 * u + liftL * 0.48;
+          rollHipR = -0.18 * u - liftR * 0.26;
+          rollKneeR = 0.34 * u + liftR * 0.48;
+
+          // 双臂从身体外侧向前伸出（经过较窄的上胸区域，绝不切过下腹白肚皮）
+          rollArmShX = -0.06 - 1.24 * u;
+          rollArmShY = 0.10 * u;
+          rollArmShZ = 0.21 + 0.14 * u;
+          rollArmElX = -0.26 + 0.08 * u;
+          rollArmElZ = 0.26 * u;
+        } else if (p < 0.38) {
+          // 阶段 B（0.18 -> 0.38）：蹲下俯身聚雪，靴底严格贴地，双手前伸贴住小雪球拍雪
+          snowBallGroup.visible = true;
+          snowShadow.visible = true;
+          const u = smoothstep(0.18, 0.38, p);
+          const sc = 0.22 + u * 0.20;
+          const rSnow = baseSnowRadius * sc;
+          const sx = -0.02;
+
           snowBallGroup.scale.setScalar(sc);
-          snowBallGroup.position.set(sx, rugTopY + baseSnowRadius * sc, 0.28);
-          // 物理一致的逆时针左向滚动（约 2.3 圈清晰可见）
-          snowBallGroup.rotation.z = 0.6 + easeU * Math.PI * 4.4;
-          snowBallGroup.rotation.x = Math.sin(easeU * 8) * 0.12;
-          snowShadow.position.x = sx;
+          snowBallGroup.position.set(sx, rugTopY + rSnow, 0.24);
+          snowBallGroup.rotation.set(0, 0, u * 0.85);
+          snowShadow.position.set(sx, -1.273, 0.24);
+          snowShadow.scale.setScalar(sc * 0.95);
+
+          targetCharX = sx + rSnow + handClearance;
+          targetBodyYaw = -1.38;
+
+          const sq = Math.sin(u * Math.PI * 0.6 + 0.4);
+          rigPitch = 0.28 * sq;
+          rollHipL = -0.78 * sq;
+          rollKneeL = 1.48 * sq;
+          rollHipR = -0.78 * sq;
+          rollKneeR = 1.48 * sq;
+
+          rollPushBob = Math.sin(p * 48) * 0.07;
+          rollArmShX = -1.18;
+          rollArmShY = 0.10;
+          rollArmShZ = 0.35;
+          rollArmElX = -0.16;
+          rollArmElZ = 0.28;
+        } else if (p < 0.86) {
+          // 阶段 C（0.38 -> 0.86）：双手前伸贴合球面往左推球滚动并明显变大
+          snowBallGroup.visible = true;
+          snowShadow.visible = true;
+          const u = smoothstep(0.38, 0.86, p);
+          const sc = 0.42 + u * 0.62; // 从 0.42 滚大至 1.04
+          const rSnow = baseSnowRadius * sc;
+          const sx = -0.02 - u * 0.64; // 从 -0.02 滚至 -0.66
+
+          snowBallGroup.scale.setScalar(sc);
+          snowBallGroup.position.set(sx, rugTopY + rSnow, 0.24);
+          snowBallGroup.rotation.z = 0.85 + u * Math.PI * 4.2;
+          snowBallGroup.rotation.x = Math.sin(u * 8) * 0.08;
+          snowShadow.position.set(sx, -1.273, 0.24);
           snowShadow.scale.setScalar(sc);
 
-          targetCharX = sx + 0.38;
-          targetBodyYaw = -0.62;
-          bodyOffsetY = -0.09 + Math.abs(Math.sin(u * Math.PI * 5)) * 0.04;
-        } else {
-          // 阶段 3：停稳到刘看山身旁（0.88 -> 1.00）
-          const u = (p - 0.88) / 0.12;
-          const settle = 1.12 - u * 0.04;
-          snowBallGroup.scale.setScalar(settle);
-          snowBallGroup.position.set(-0.58, rugTopY + baseSnowRadius * settle, 0.28);
-          snowShadow.position.x = -0.58;
-          snowShadow.scale.setScalar(1.06);
+          targetCharX = sx + rSnow + handClearance;
+          targetBodyYaw = -1.38;
+          rigPitch = 0.24;
 
-          targetCharX = baseCharX;
-          targetBodyYaw = 0.18;
+          const walk = Math.sin(u * Math.PI * 6);
+          const liftL = Math.max(0, walk);
+          const liftR = Math.max(0, -walk);
+          rollHipL = -0.26 - liftL * 0.36;
+          rollKneeL = 0.48 + liftL * 0.60;
+          rollHipR = -0.26 - liftR * 0.36;
+          rollKneeR = 0.48 + liftR * 0.60;
+
+          rollPushBob = walk * 0.05;
+          rollArmShX = -1.22 + u * 0.14; // 双手向前平伸抵住雪球右上方推动
+          rollArmShY = 0.10;
+          rollArmShZ = 0.34;
+          rollArmElX = -0.16;
+          rollArmElZ = 0.26;
+        } else {
+          // 阶段 D（0.86 -> 1.00）：雪球停稳在左侧（-0.66），角色沿外侧收手退回原位站直
+          snowBallGroup.visible = true;
+          snowShadow.visible = true;
+          const u = smoothstep(0.86, 1.0, p);
+          const sc = 1.04;
+          const rSnow = baseSnowRadius * sc;
+          const sx = -0.66;
+
+          snowBallGroup.scale.setScalar(sc);
+          snowBallGroup.position.set(sx, rugTopY + rSnow, 0.24);
+          snowShadow.position.set(sx, -1.273, 0.24);
+          snowShadow.scale.setScalar(sc);
+
+          const endPushX = sx + rSnow + handClearance;
+          targetCharX = endPushX + (baseCharX - endPushX) * u;
+          targetBodyYaw = -1.38 + (0.24 - -1.38) * u;
+          rigPitch = 0.24 * (1 - u);
+
+          rollHipL = -0.26 * (1 - u);
+          rollKneeL = 0.48 * (1 - u);
+          rollHipR = -0.26 * (1 - u);
+          rollKneeR = 0.48 * (1 - u);
+
+          rollArmShX = -1.08 * (1 - u) + -0.06 * u;
+          rollArmShY = 0.10 * (1 - u);
+          rollArmShZ = 0.38 * (1 - u) + 0.21 * u;
+          rollArmElX = -0.16 * (1 - u) + -0.26 * u;
+          rollArmElZ = 0.26 * (1 - u);
         }
+
+        bodyOffsetY = computeGroundedLegOffsetY(
+          rigPitch,
+          rollHipL,
+          rollKneeL,
+          rollHipR,
+          rollKneeR
+        );
       } else {
-        // 已完成滚雪球并停在身旁（或从存档恢复）
+        // 已完成滚雪球并停稳在身旁左侧（x = -0.66，与站立角色留足清晰间距）
         snowBallGroup.visible = true;
         snowShadow.visible = true;
         const gentleBob =
-          curSnow.status === "organizing" ? Math.sin(t * 5.5) * 0.03 : 0;
-        const sc = 1.08 + gentleBob;
+          curSnow.status === "organizing" ? Math.sin(t * 5.5) * 0.025 : 0;
+        const sc = 1.04 + gentleBob;
         snowBallGroup.scale.set(sc, sc - gentleBob * 0.5, sc);
-        snowBallGroup.position.set(-0.58, rugTopY + baseSnowRadius * 1.08, 0.28);
-        snowShadow.position.x = -0.58;
-        snowShadow.scale.setScalar(1.06);
+        snowBallGroup.position.set(-0.66, rugTopY + baseSnowRadius * 1.04, 0.24);
+        snowShadow.position.set(-0.66, -1.273, 0.24);
+        snowShadow.scale.setScalar(1.04);
       }
 
       // =========================================================
@@ -965,8 +1086,8 @@ export default function KanShanStage3D({
         targetHeadPitch = -0.10;
         targetHeadRoll = 0.15;
       } else if (rollState.active) {
-        targetHeadYaw = -0.25;
-        targetHeadPitch = 0.24;
+        targetHeadYaw = 0.10;
+        targetHeadPitch = 0.18;
         targetHeadRoll = 0;
       } else if (rxn.id === "crown_nuzzle") {
         // 头顶反应 1：闭眼蹭手
@@ -1001,10 +1122,12 @@ export default function KanShanStage3D({
         targetHeadRoll = 0.06;
       }
 
-      if (!dragging && sp.userRotatedTimer <= 0) {
+      if (rollState.active) {
+        rotYRef.current = targetBodyYaw;
+      } else if (!dragging && sp.userRotatedTimer <= 0) {
         const diff =
           ((targetBodyYaw - rotYRef.current + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-        rotYRef.current += diff * (rollState.active || rxn.id === "body_fluff_shake" ? 0.18 : 0.05);
+        rotYRef.current += diff * (rxn.id === "body_fluff_shake" ? 0.18 : 0.05);
       }
 
       const prevHeadYaw = sp.headYaw;
@@ -1136,35 +1259,30 @@ export default function KanShanStage3D({
       const breatheSwing = Math.sin(t * 2.2);
 
       if (rollState.active) {
-        // 蹲下聚雪 & 双手向前推滚雪球动作
-        const p = rollState.progress;
-        const pushBob = Math.sin(t * 14) * 0.14;
-        leftArm.shoulder.rotation.set(-0.95 + pushBob, 0.22, -0.18);
-        leftArm.elbow.rotation.set(-0.45, 0, 0);
-        leftArm.wrist.rotation.set(0.2, 0, 0);
+        // 外展环抱推雪球：肩膀外张绕过圆润梨形肚皮，前臂内收轻触球面，踝部反向补偿让靴底始终水平贴地
+        leftArm.shoulder.rotation.set(
+          rollArmShX + rollPushBob,
+          -rollArmShY,
+          -rollArmShZ
+        );
+        leftArm.elbow.rotation.set(rollArmElX, 0, rollArmElZ);
+        leftArm.wrist.rotation.set(0.24, 0, 0.08);
 
-        rightArm.shoulder.rotation.set(-0.95 - pushBob, -0.22, 0.18);
-        rightArm.elbow.rotation.set(-0.45, 0, 0);
-        rightArm.wrist.rotation.set(0.2, 0, 0);
+        rightArm.shoulder.rotation.set(
+          rollArmShX - rollPushBob,
+          rollArmShY,
+          rollArmShZ
+        );
+        rightArm.elbow.rotation.set(rollArmElX, 0, -rollArmElZ);
+        rightArm.wrist.rotation.set(0.24, 0, -0.08);
 
-        if (p < 0.28) {
-          // 深蹲聚雪
-          leftLeg.hip.rotation.x = -0.62;
-          leftLeg.knee.rotation.x = 1.12;
-          leftLeg.ankle.rotation.x = -0.45;
-          rightLeg.hip.rotation.x = -0.62;
-          rightLeg.knee.rotation.x = 1.12;
-          rightLeg.ankle.rotation.x = -0.45;
-        } else {
-          // 迈步推球
-          const step = Math.sin(t * 13);
-          leftLeg.hip.rotation.x = -0.25 - step * 0.35;
-          leftLeg.knee.rotation.x = 0.45 + Math.max(0, step) * 0.4;
-          leftLeg.ankle.rotation.x = -0.2;
-          rightLeg.hip.rotation.x = -0.25 + step * 0.35;
-          rightLeg.knee.rotation.x = 0.45 + Math.max(0, -step) * 0.4;
-          rightLeg.ankle.rotation.x = -0.2;
-        }
+        leftLeg.hip.rotation.x = rollHipL;
+        leftLeg.knee.rotation.x = rollKneeL;
+        leftLeg.ankle.rotation.x = -(rigPitch + rollHipL + rollKneeL);
+
+        rightLeg.hip.rotation.x = rollHipR;
+        rightLeg.knee.rotation.x = rollKneeR;
+        rightLeg.ankle.rotation.x = -(rigPitch + rollHipR + rollKneeR);
       } else if (rxn.id === "feeding_happy") {
         // 右手捧起银鳕鱼送到嘴边开心吃鱼
         leftArm.shoulder.rotation.set(-0.25, 0, -0.55 + Math.sin(t * 12) * 0.15);
@@ -1235,12 +1353,19 @@ export default function KanShanStage3D({
       const breath = Math.sin(t * 2.2) * 0.013;
       kanshanRig.scale.set(sp.sx + breath * 0.4, sp.sy - breath * 0.25, sp.sz + breath * 0.4);
       kanshanRig.rotation.z = bodySwayX * 0.85;
-      kanshanRig.rotation.x = rollState.active ? 0.16 : 0;
+      kanshanRig.rotation.x = rigPitch;
 
-      charRoot.position.x += (targetCharX + bodySwayX - charRoot.position.x) * 0.18;
+      if (rollState.active) {
+        // 推球期间直接同步精确无滞后轨迹，彻底杜绝指数平滑滞后导致的身体撞球穿模
+        charRoot.position.x = targetCharX;
+        charRoot.position.z = targetCharZ;
+        charRoot.rotation.y = targetBodyYaw;
+      } else {
+        charRoot.position.x += (targetCharX + bodySwayX - charRoot.position.x) * 0.18;
+        charRoot.position.z += (targetCharZ - charRoot.position.z) * 0.18;
+        charRoot.rotation.y += (rotYRef.current - charRoot.rotation.y) * 0.12;
+      }
       charRoot.position.y = baseCharY + sp.jumpY + bodyOffsetY;
-      charRoot.position.z += (targetCharZ - charRoot.position.z) * 0.18;
-      charRoot.rotation.y += (rotYRef.current - charRoot.rotation.y) * 0.12;
 
       kanshanShadow.position.x = charRoot.position.x;
       kanshanShadow.position.z = charRoot.position.z + 0.02;
@@ -1271,23 +1396,25 @@ export default function KanShanStage3D({
     <div className="relative w-full h-full select-none">
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* 鼻子热区常驻轻提示与录音中计时浮标（第三节第 1 条） */}
-      <div className="pointer-events-none absolute left-1/2 top-[38%] translate-x-[26px] z-20">
-        {isRecordingNose ? (
-          <div className="px-3 py-1 rounded-full bg-[#2563eb]/92 text-white text-[11.5px] font-bold shadow-md flex items-center gap-1.5 whitespace-nowrap">
-            <span className="w-2 h-2 rounded-full bg-[#fca5a5] animate-ping" />
-            <span>聆听中 {recordingSec}s · 松开结束</span>
-          </div>
-        ) : isPressingNose ? (
-          <div className="px-2.5 py-1 rounded-full bg-[#3b82f6]/90 text-white text-[11px] font-bold shadow-xs whitespace-nowrap">
-            继续按住开始录音…
-          </div>
-        ) : (
-          <div className="px-2.5 py-0.5 rounded-full bg-white/82 backdrop-blur-xs border border-white text-[#6e4720] text-[10.5px] font-semibold shadow-2xs whitespace-nowrap">
-            鼻头：按住说话，松开结束
-          </div>
-        )}
-      </div>
+      {/* 鼻子热区常驻轻提示与录音中计时浮标（滚雪球期间自动隐藏，窄屏不与右侧喂食胶囊重叠） */}
+      {!isRollingSnowball && (
+        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-[31%] z-20">
+          {isRecordingNose ? (
+            <div className="px-3 py-1 rounded-full bg-[#2563eb]/92 text-white text-[11.5px] font-bold shadow-md flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-[#fca5a5] animate-ping" />
+              <span>聆听中 {recordingSec}s · 松开结束</span>
+            </div>
+          ) : isPressingNose ? (
+            <div className="px-2.5 py-1 rounded-full bg-[#3b82f6]/90 text-white text-[11px] font-bold shadow-xs whitespace-nowrap">
+              继续按住开始录音…
+            </div>
+          ) : (
+            <div className="px-2.5 py-0.5 rounded-full bg-white/82 backdrop-blur-xs border border-white text-[#6e4720] text-[10.5px] font-semibold shadow-2xs whitespace-nowrap">
+              鼻头：按住说话，松开结束
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 问题雪球状态浮标（第四节：整理未完成显示「正在整理」，整理成功且停稳后显示「查看问题」） */}
       {activeSnowball && !isRollingSnowball && (
@@ -1336,7 +1463,7 @@ export default function KanShanStage3D({
       )}
 
       {isRollingSnowball && (
-        <div className="pointer-events-none absolute left-1/2 bottom-[26%] -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-white/92 text-[#3b7dd8] text-[12px] font-bold shadow-sm whitespace-nowrap">
+        <div className="pointer-events-none absolute left-1/2 bottom-[15.5%] -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-white/92 text-[#3b7dd8] text-[12px] font-bold shadow-sm whitespace-nowrap">
           正在滚雪球并整理问题…
         </div>
       )}

@@ -151,9 +151,10 @@ export default function KanShanStage2D({
   const faceX = look.x * 5;
   const faceY = look.y * 3;
 
-  // 计算 2D 蹲下聚雪 -> 推雪球移动旋转变大参数
-  let snowCx = 68;
-  let snowCy = 382;
+  // 计算 2D 转身走位 -> 蹲下聚雪 -> 推雪球移动旋转变大 -> 停稳回位（全程零穿模重叠）
+  let showSnowball2D = Boolean(activeSnowball);
+  let snowCx = 58;
+  let snowCy = 378;
   let snowScale = 1;
   let snowRotDeg = 0;
   let charShiftX = 0;
@@ -162,30 +163,48 @@ export default function KanShanStage2D({
 
   if (isRollingSnowball) {
     const p = Math.max(0, Math.min(1, rollProgress));
-    if (p < 0.28) {
-      const u = p / 0.28;
-      snowScale = 0.28 + u * 0.2;
-      snowCx = 276;
-      snowCy = 408 - 32 * snowScale;
-      snowRotDeg = u * 45;
-      charShiftX = 36;
-      charShiftY = 26 * u;
-      charSquatScaleY = 1 - 0.14 * u;
-    } else if (p < 0.88) {
-      const u = (p - 0.28) / 0.6;
+    if (p < 0.18) {
+      // 阶段 A：先向右走位腾出空间，此时雪球尚未生成，绝不踩球穿模
+      showSnowball2D = false;
+      const u = p / 0.18;
       const easeU = u * u * (3 - 2 * u);
-      snowScale = 0.48 + easeU * 0.56;
-      snowCx = 276 - easeU * 208;
-      snowCy = 412 - 32 * snowScale;
-      snowRotDeg = 45 - easeU * 760;
-      charShiftX = 36 - easeU * 36;
-      charShiftY = 10 + Math.sin(u * Math.PI * 5) * 4;
-      charSquatScaleY = 0.94;
+      charShiftX = easeU * 68;
+      charShiftY = -Math.abs(Math.sin(u * Math.PI * 2)) * 5;
+    } else if (p < 0.38) {
+      // 阶段 B：在雪球右侧蹲下聚雪（足底锚定不陷入地毯，手掌贴合雪球外沿）
+      showSnowball2D = true;
+      const u = (p - 0.18) / 0.2;
+      const easeU = u * u * (3 - 2 * u);
+      snowScale = 0.24 + easeU * 0.14;
+      snowCx = 166;
+      snowCy = 414 - 36 * snowScale;
+      snowRotDeg = easeU * 40;
+      charShiftX = snowCx + 36 * snowScale - 118;
+      charSquatScaleY = 1 - 0.1 * Math.sin(u * Math.PI * 0.8 + 0.2);
+    } else if (p < 0.86) {
+      // 阶段 C：推着雪球往左滚动并明显变大，身体始终保持在雪球右外侧安全距离
+      showSnowball2D = true;
+      const u = (p - 0.38) / 0.48;
+      const easeU = u * u * (3 - 2 * u);
+      snowScale = 0.38 + easeU * 0.62;
+      snowCx = 166 - easeU * 108;
+      snowCy = 414 - 36 * snowScale;
+      snowRotDeg = 40 - easeU * 760;
+      charShiftX = snowCx + 36 * snowScale - 118;
+      charShiftY = -Math.abs(Math.sin(u * Math.PI * 5)) * 4;
+      charSquatScaleY = 0.95;
     } else {
-      snowScale = 1.02;
-      snowCx = 68;
-      snowCy = 380;
-      snowRotDeg = -715;
+      // 阶段 D：雪球停稳在左侧（x=58），角色退回原位站直
+      showSnowball2D = true;
+      const u = (p - 0.86) / 0.14;
+      const easeU = u * u * (3 - 2 * u);
+      snowScale = 1.0;
+      snowCx = 58;
+      snowCy = 378;
+      snowRotDeg = -720;
+      const endPushShift = 58 + 36 - 118; // -24
+      charShiftX = endPushShift * (1 - easeU);
+      charSquatScaleY = 0.95 + 0.05 * easeU;
     }
   }
 
@@ -334,7 +353,7 @@ export default function KanShanStage2D({
           <ellipse cx={222 + charShiftX} cy="418" rx="68" ry="12" fill="#8bb6e8" opacity="0.34" />
 
           {/* 问题雪球（无有效录音时完全隐藏；滚动时位移、旋转纹理与体积放大清晰可见） */}
-          {activeSnowball && (
+          {showSnowball2D && (
             <g onClick={onTapSnowballAction} className="cursor-pointer">
               <ellipse
                 cx={snowCx}
@@ -364,7 +383,7 @@ export default function KanShanStage2D({
           {/* STANDING 2D LIU KANSHAN */}
           <g
             style={{
-              transformOrigin: "220px 385px",
+              transformOrigin: "220px 412px",
               transition: isRollingSnowball
                 ? "none"
                 : "transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1)",
@@ -408,7 +427,7 @@ export default function KanShanStage2D({
                   transform: isStretching
                     ? "rotate(128deg)"
                     : isRollingSnowball
-                    ? "rotate(38deg)"
+                    ? "rotate(26deg)"
                     : "rotate(0deg)",
                 }}
               >
@@ -631,22 +650,24 @@ export default function KanShanStage2D({
       </div>
 
       {/* 鼻子热区提示与录音计时 */}
-      <div className="pointer-events-none absolute left-1/2 top-[38%] translate-x-[26px] z-20">
-        {isRecordingNose ? (
-          <div className="px-3 py-1 rounded-full bg-[#2563eb]/92 text-white text-[11.5px] font-bold shadow-md flex items-center gap-1.5 whitespace-nowrap">
-            <span className="w-2 h-2 rounded-full bg-[#fca5a5] animate-ping" />
-            <span>聆听中 {recordingSec}s · 松开结束</span>
-          </div>
-        ) : isPressingNose ? (
-          <div className="px-2.5 py-1 rounded-full bg-[#3b82f6]/90 text-white text-[11px] font-bold shadow-xs whitespace-nowrap">
-            继续按住开始录音…
-          </div>
-        ) : (
-          <div className="px-2.5 py-0.5 rounded-full bg-white/84 backdrop-blur-xs border border-white text-[#6e4720] text-[10.5px] font-semibold shadow-2xs whitespace-nowrap">
-            鼻头：按住说话，松开结束
-          </div>
-        )}
-      </div>
+      {!isRollingSnowball && (
+        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-[31%] z-20">
+          {isRecordingNose ? (
+            <div className="px-3 py-1 rounded-full bg-[#2563eb]/92 text-white text-[11.5px] font-bold shadow-md flex items-center gap-1.5 whitespace-nowrap">
+              <span className="w-2 h-2 rounded-full bg-[#fca5a5] animate-ping" />
+              <span>聆听中 {recordingSec}s · 松开结束</span>
+            </div>
+          ) : isPressingNose ? (
+            <div className="px-2.5 py-1 rounded-full bg-[#3b82f6]/90 text-white text-[11px] font-bold shadow-xs whitespace-nowrap">
+              继续按住开始录音…
+            </div>
+          ) : (
+            <div className="px-2.5 py-0.5 rounded-full bg-white/84 backdrop-blur-xs border border-white text-[#6e4720] text-[10.5px] font-semibold shadow-2xs whitespace-nowrap">
+              鼻头：按住说话，松开结束
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 2D 问题雪球状态浮标 */}
       {activeSnowball && !isRollingSnowball && (
@@ -695,7 +716,7 @@ export default function KanShanStage2D({
       )}
 
       {isRollingSnowball && (
-        <div className="pointer-events-none absolute left-1/2 bottom-[26%] -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-white/92 text-[#3b7dd8] text-[12px] font-bold shadow-sm whitespace-nowrap">
+        <div className="pointer-events-none absolute left-1/2 bottom-[15.5%] -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-white/92 text-[#3b7dd8] text-[12px] font-bold shadow-sm whitespace-nowrap">
           正在滚雪球并整理问题…
         </div>
       )}
