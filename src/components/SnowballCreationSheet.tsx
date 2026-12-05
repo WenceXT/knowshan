@@ -6,7 +6,12 @@ import {
   apiDismissCornerSnowball,
   apiKeepSnowballForLater,
   apiPublishCornerSnowball,
+  apiRematchSnowballWithRealZhihu,
 } from "@/lib/client-api";
+import {
+  getZhihuQuestionTargetUrl,
+  hasZhihuKeyConfigured,
+} from "@/lib/zhihu-api";
 import { CornerSnowball, KnowShanStore } from "@/types/knowshan";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -17,8 +22,32 @@ interface SnowballCreationSheetProps {
   onClose: () => void;
   onStoreChange: (nextStore: KnowShanStore) => void;
   onJumpToOriginalSource: (sessionId?: string, voiceId?: string) => void;
-  onPublishedSuccess: (nextStore: KnowShanStore, expGained: number) => void;
+  onOpenZhihuApiSettings: () => void;
+  onPublishedSuccess: (
+    nextStore: KnowShanStore,
+    expGained: number,
+    jumpedToZhihu: boolean
+  ) => void;
   showToast: (msg: string) => void;
+}
+
+function copyTextFallback(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "true");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  } catch {
+    // ignore
+  }
 }
 
 export default function SnowballCreationSheet({
@@ -27,6 +56,7 @@ export default function SnowballCreationSheet({
   onClose,
   onStoreChange,
   onJumpToOriginalSource,
+  onOpenZhihuApiSettings,
   onPublishedSuccess,
   showToast,
 }: SnowballCreationSheetProps) {
@@ -52,6 +82,7 @@ export default function SnowballCreationSheet({
   );
   // 二次确认状态
   const [confirmingPublish, setConfirmingPublish] = useState(false);
+  const [isRematching, setIsRematching] = useState(false);
 
   useEffect(() => {
     setStep("invite");
@@ -98,15 +129,44 @@ export default function SnowballCreationSheet({
     }
   };
 
-  // 完成二次确认后正式发布
-  const handleFinalPublish = () => {
+  const targetZhihuUrl = getZhihuQuestionTargetUrl(matchedQuestion);
+
+  const handleRematchRealQuestion = async () => {
+    if (isRematching) return;
+    if (!hasZhihuKeyConfigured()) {
+      showToast("先在设置中粘贴知乎开放平台免费 Key，即可实时搜全站真题");
+      onOpenZhihuApiSettings();
+      return;
+    }
+    setIsRematching(true);
+    const res = await apiRematchSnowballWithRealZhihu(snowball.id);
+    setIsRematching(false);
+    onStoreChange(res.store);
+    showToast(res.message);
+  };
+
+  // 二次确认方式 A（主推）：自动复制草稿 + 跳去真实知乎问题页写回答 + 结算经验与银鳕鱼
+  const handlePublishAndJumpToZhihu = () => {
+    if (!draftText.trim()) return;
+    copyTextFallback(draftText.trim());
+    const res = apiPublishCornerSnowball(snowball.id, {
+      content: draftText,
+      isAnonymous,
+      desensitized,
+    });
+    window.open(res.targetZhihuUrl, "_blank", "noopener,noreferrer");
+    onPublishedSuccess(res.store, res.expGained, true);
+  };
+
+  // 二次确认方式 B：仅在知山内试发留存（方便演示不切出页面）
+  const handlePublishLocalOnly = () => {
     if (!draftText.trim()) return;
     const res = apiPublishCornerSnowball(snowball.id, {
       content: draftText,
       isAnonymous,
       desensitized,
     });
-    onPublishedSuccess(res.store, res.expGained);
+    onPublishedSuccess(res.store, res.expGained, false);
   };
 
   return (
@@ -195,19 +255,29 @@ export default function SnowballCreationSheet({
             </div>
 
             {/* 2. 匹配到的一个知乎问题 */}
-            <div className="p-3.5 rounded-[20px] bg-[#eef5ff] space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-[#528be0]">
-                <span>
+            <div className="p-3.5 rounded-[20px] bg-[#eef5ff] space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#528be0]">
+                <span className="truncate">
                   匹配到的知乎问题 · {matchedQuestion.topic.replace(/^知乎问题\s*·\s*/, "")}
                 </span>
-                <a
-                  href={matchedQuestion.zhihuSearchUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:underline"
-                >
-                  原问题 ↗
-                </a>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={handleRematchRealQuestion}
+                    disabled={isRematching}
+                    className="px-2 py-0.5 rounded-full bg-white/85 hover:bg-white text-[#2563eb] font-bold cursor-pointer transition disabled:opacity-50"
+                    title="调用知乎开放平台搜索实时真题"
+                  >
+                    {isRematching ? "检索中…" : "搜真题 ↻"}
+                  </button>
+                  <a
+                    href={targetZhihuUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:underline font-bold"
+                  >
+                    原问题 ↗
+                  </a>
+                </div>
               </div>
               <div className="text-[13.5px] font-bold text-[#374151] leading-snug">
                 {matchedQuestion.title}
@@ -336,33 +406,27 @@ export default function SnowballCreationSheet({
             ) : (
               <div className="p-3.5 rounded-[20px] bg-[#eef6ff] border border-[#bfdbfe] space-y-2.5">
                 <div className="text-[12.5px] font-bold text-[#2b548f] leading-snug">
-                  二次确认：确定以「{isAnonymous ? "匿名身份" : store.persona.nickname}」发布这篇分享吗？发布后将获得 +{DEMO_CONFIG.PUBLISH_EXP_REWARD} 经验值。
+                  二次确认：将以「{isAnonymous ? "匿名身份" : store.persona.nickname}」自动复制回答草稿并打开对应知乎问题页，粘贴即可发帖（+{DEMO_CONFIG.PUBLISH_EXP_REWARD} XP）。
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <button
                     onClick={() => setConfirmingPublish(false)}
-                    className="px-3.5 py-2 rounded-full bg-white text-[#5c728d] text-[12px] font-bold cursor-pointer"
+                    className="px-3 py-2 rounded-full bg-white text-[#5c728d] text-[12px] font-bold cursor-pointer shrink-0"
                   >
                     再改改
                   </button>
                   <button
-                    onClick={() => {
-                      navigator.clipboard?.writeText(draftText).catch(() => {});
-                      window.open(
-                        matchedQuestion.zhihuSearchUrl,
-                        "_blank",
-                        "noopener,noreferrer"
-                      );
-                    }}
-                    className="px-3 py-2 rounded-full bg-white text-[#3b7dd8] text-[12px] font-semibold cursor-pointer"
+                    onClick={handlePublishLocalOnly}
+                    className="px-3 py-2 rounded-full bg-white text-[#3b7dd8] text-[12px] font-semibold cursor-pointer shrink-0"
+                    title="不打开新标签页，仅在知山站内模拟发布拿奖励"
                   >
-                    复制去原题 ↗
+                    仅站内试发
                   </button>
                   <button
-                    onClick={handleFinalPublish}
-                    className="flex-1 py-2 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white text-[13px] font-bold shadow-sm cursor-pointer transition"
+                    onClick={handlePublishAndJumpToZhihu}
+                    className="flex-1 py-2 px-3 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[12.5px] font-bold shadow-sm cursor-pointer transition truncate"
                   >
-                    确认发布
+                    复制并去知乎发帖 ↗
                   </button>
                 </div>
               </div>

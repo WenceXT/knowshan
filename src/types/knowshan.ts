@@ -90,6 +90,8 @@ export interface ZhihuQuestion {
   matchReason: string;
   zhidaInsight: string;
   zhihuSearchUrl: string;
+  zhihuQuestionUrl?: string;
+  isLiveZhihu?: boolean;
   keywords: string[];
 }
 
@@ -184,6 +186,7 @@ export interface PublishedAnswer {
   memoryId?: string;
   questionId: string;
   questionTitle: string;
+  zhihuUrl?: string;
   content: string;
   isAnonymous: boolean;
   desensitized: boolean;

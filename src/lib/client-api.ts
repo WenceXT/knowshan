@@ -15,10 +15,18 @@ import {
 import {
   analyzeWhisperText,
   autoTitleFromText,
-  buildMemoryIdeaFromUserInput,
   computePersonaMirror,
   generateBurrowChatReply,
+  organizeMemoryIdeaWithZhihuAsync,
 } from "@/lib/ai-engine";
+import {
+  clearStoredZhihuKey,
+  fetchRealZhihuHoardTreasures,
+  fetchZhihuHotList,
+  getZhihuQuestionTargetUrl,
+  searchRealZhihuQuestions,
+  setStoredZhihuKey,
+} from "@/lib/zhihu-api";
 import {
   AccessoryItem,
   ChatMessage,
@@ -282,17 +290,23 @@ export function apiPublishCornerSnowball(
 ): {
   store: KnowShanStore;
   expGained: number;
+  targetZhihuUrl: string;
 } {
   const store = loadLocalStoreSync();
   const ball = store.cornerSnowballs.find((b) => b.id === snowballId);
   if (!ball) {
-    return { store, expGained: 0 };
+    return {
+      store,
+      expGained: 0,
+      targetZhihuUrl: "https://www.zhihu.com",
+    };
   }
 
   const memory =
     store.memoryPool.find((m) => m.id === ball.memoryId) || store.memoryPool[0];
   const matchedQ =
     store.questions.find((q) => q.id === memory?.matchedQuestionId) || store.questions[0];
+  const targetZhihuUrl = getZhihuQuestionTargetUrl(matchedQ);
 
   const timeStr = nowHHMM();
   store.cornerSnowballs = store.cornerSnowballs.filter((b) => b.id !== snowballId);
@@ -306,6 +320,7 @@ export function apiPublishCornerSnowball(
       memoryId: memory?.id,
       questionId: matchedQ.id,
       questionTitle: matchedQ.title,
+      zhihuUrl: targetZhihuUrl,
       content: payload.content.trim(),
       isAnonymous: payload.isAnonymous,
       desensitized: payload.desensitized,
@@ -338,7 +353,91 @@ export function apiPublishCornerSnowball(
   store.pet.mood = "happy";
   store.pet.lastSyncAt = `${timeStr} · 分享成功，经验 +${expGained}`;
 
-  return { store: saveLocalStoreSync(store), expGained };
+  return { store: saveLocalStoreSync(store), expGained, targetZhihuUrl };
+}
+
+/**
+ * 验证并连接知乎开放平台（developer.zhihu.com），同步实时知乎热榜真题
+ */
+export async function apiConnectZhihuOpenPlatform(rawSecret: string): Promise<{
+  ok: boolean;
+  message: string;
+  store: KnowShanStore;
+}> {
+  const clean = rawSecret.trim().replace(/^Bearer\s+/i, "");
+  const res = await fetchZhihuHotList(clean, 10);
+  const store = loadLocalStoreSync();
+
+  if (!res.ok) {
+    return { ok: false, message: res.message, store };
+  }
+
+  if (clean) {
+    setStoredZhihuKey(clean);
+  }
+
+  if (res.questions.length > 0) {
+    const existingIds = new Set(res.questions.map((q) => q.id));
+    store.questions = [
+      ...res.questions,
+      ...store.questions.filter((q) => !existingIds.has(q.id)),
+    ].slice(0, 24);
+    store.activeQuestionId = res.questions[0].id;
+  }
+  store.persona.oauthConnected = true;
+
+  return {
+    ok: true,
+    message: res.message,
+    store: saveLocalStoreSync(store),
+  };
+}
+
+export function apiDisconnectZhihuOpenPlatform(): KnowShanStore {
+  clearStoredZhihuKey();
+  const store = loadLocalStoreSync();
+  return saveLocalStoreSync(store);
+}
+
+/**
+ * 在雪球面板中点击「搜知乎真题 ↻」：用该条旧想法实时检索知乎全站真实问题并更新匹配链接
+ */
+export async function apiRematchSnowballWithRealZhihu(snowballId: string): Promise<{
+  ok: boolean;
+  message: string;
+  store: KnowShanStore;
+}> {
+  const store = loadLocalStoreSync();
+  const ball = store.cornerSnowballs.find((b) => b.id === snowballId);
+  const memory = store.memoryPool.find((m) => m.id === ball?.memoryId);
+  if (!memory) {
+    return { ok: false, message: "未找到该条想法记录", store };
+  }
+
+  const query = memory.organizedTitle || memory.originalText.slice(0, 28);
+  const found = await searchRealZhihuQuestions(query);
+  if (found.length === 0) {
+    return {
+      ok: false,
+      message: "暂未搜到更多匹配真题（可先在设置里填入知乎开放平台 Key）",
+      store,
+    };
+  }
+
+  // 若有多条结果，优先挑与当前不同的一道知乎真题方便切换
+  const picked =
+    found.find((q) => q.id !== memory.matchedQuestionId) || found[0];
+
+  if (!store.questions.some((q) => q.id === picked.id)) {
+    store.questions = [picked, ...store.questions];
+  }
+  memory.matchedQuestionId = picked.id;
+
+  return {
+    ok: true,
+    message: "已为你匹配到知乎站内真实问题",
+    store: saveLocalStoreSync(store),
+  };
 }
 
 /**
@@ -458,10 +557,17 @@ export async function apiPostState(payload: Record<string, unknown>): Promise<{
   }
 
   if (payload.action === "refresh_hoard") {
-    const firstId = store.hoardedItems[0]?.id;
-    const curIdx = ALL_HOARD_TREASURES.findIndex((t) => t.id === firstId);
-    const nextStart = curIdx < 0 ? 0 : (curIdx + 3) % ALL_HOARD_TREASURES.length;
-    store.hoardedItems = ALL_HOARD_TREASURES.slice(nextStart, nextStart + 3);
+    const liveTreasures = await fetchRealZhihuHoardTreasures(
+      store.persona.zhihuInterests
+    );
+    if (liveTreasures && liveTreasures.length >= 3) {
+      store.hoardedItems = liveTreasures;
+    } else {
+      const firstId = store.hoardedItems[0]?.id;
+      const curIdx = ALL_HOARD_TREASURES.findIndex((t) => t.id === firstId);
+      const nextStart = curIdx < 0 ? 0 : (curIdx + 3) % ALL_HOARD_TREASURES.length;
+      store.hoardedItems = ALL_HOARD_TREASURES.slice(nextStart, nextStart + 3);
+    }
     store.pet.mood = "happy";
     store.pet.exp += 8;
     store.pet.level = Math.floor(store.pet.exp / 120) + 1;
@@ -549,14 +655,21 @@ export async function apiSaveVoiceToMemoryPool(params: {
   store.dollVoiceRecords = [record, ...store.dollVoiceRecords];
   store.activeSessionId = targetSess.id;
 
-  const newIdea = buildMemoryIdeaFromUserInput({
-    rawText: text,
-    sourceType: "voice",
-    sourceLabel: `来自语音记录 · 今天 ${timeStr} 玩偶悄悄话`,
-    createdAt: `今天 ${timeStr}`,
-    linkedSessionId: targetSess.id,
-    linkedVoiceId: voiceId,
-  });
+  const { idea: newIdea, liveMatchedQuestion } =
+    await organizeMemoryIdeaWithZhihuAsync({
+      rawText: text,
+      sourceType: "voice",
+      sourceLabel: `来自语音记录 · 今天 ${timeStr} 玩偶悄悄话`,
+      createdAt: `今天 ${timeStr}`,
+      linkedSessionId: targetSess.id,
+      linkedVoiceId: voiceId,
+    });
+  if (
+    liveMatchedQuestion &&
+    !store.questions.some((q) => q.id === liveMatchedQuestion.id)
+  ) {
+    store.questions = [liveMatchedQuestion, ...store.questions];
+  }
   store.memoryPool = [newIdea, ...store.memoryPool];
 
   const whisper = await analyzeWhisperText(text, "hardware_nose", store.persona, store.pet.name);
@@ -678,15 +791,21 @@ export async function apiSendBurrowMessage(params: {
     ...store.chatSessions.filter((s) => s.id !== session!.id),
   ];
 
-  // 若对话有实质内容（>= 8 字），静默沉淀进记忆池，未来左下角雪球可随机捞取
+  // 若对话有实质内容（>= 8 字），静默沉淀进记忆池（已连知乎 API 时自动匹配真题 + 直答整理）
   if (text.length >= 8) {
-    const idea = buildMemoryIdeaFromUserInput({
+    const { idea, liveMatchedQuestion } = await organizeMemoryIdeaWithZhihuAsync({
       rawText: text,
       sourceType: "dialogue",
       sourceLabel: `来自冒泡对话 · 今天 ${timeStr}《${session.title}》`,
       createdAt: `今天 ${timeStr}`,
       linkedSessionId: session.id,
     });
+    if (
+      liveMatchedQuestion &&
+      !store.questions.some((q) => q.id === liveMatchedQuestion.id)
+    ) {
+      store.questions = [liveMatchedQuestion, ...store.questions];
+    }
     store.memoryPool = [idea, ...store.memoryPool];
   }
 

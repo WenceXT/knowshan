@@ -1,6 +1,10 @@
 import { DEMO_CONFIG, withPetName } from "@/lib/demo-config";
 import { QUESTION_POOL } from "@/lib/seed";
 import {
+  callZhihuZhidaLLM,
+  searchRealZhihuQuestions,
+} from "@/lib/zhihu-api";
+import {
   ChatMessage,
   KnowShanStore,
   MemoryIdeaItem,
@@ -11,6 +15,11 @@ import {
 } from "@/types/knowshan";
 
 async function callOptionalLLM(systemPrompt: string, userPrompt: string): Promise<string | null> {
+  // 1. 优先走知乎开放平台「知乎直答大模型」（zhida-fast-1p5）
+  const zhidaText = await callZhihuZhidaLLM(systemPrompt, userPrompt, "zhida-fast-1p5");
+  if (zhidaText) return zhidaText;
+
+  // 2. 兼容通用 OpenAI 环境变量兜底
   const apiKey = process.env.LLM_API_KEY || process.env.OPENAI_API_KEY;
   const baseUrl = (process.env.LLM_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, "");
   const model = process.env.LLM_MODEL || "gpt-4o-mini";
@@ -141,6 +150,72 @@ export function buildMemoryIdeaFromUserInput(params: {
     rawDraftContent: buildDraft(text),
     redactedTerms,
   };
+}
+
+/**
+ * 异步调用知乎开放平台「站内搜索 API + 知乎直答 AI」，
+ * 为用户的新想法匹配真实的知乎问题（`https://www.zhihu.com/question/{id}`）并提炼高质量回答草稿；
+ * 若未配置 Key 或网络受限，则平滑退回本地规则整理结果。
+ */
+export async function organizeMemoryIdeaWithZhihuAsync(params: {
+  rawText: string;
+  sourceType: "voice" | "dialogue";
+  sourceLabel: string;
+  createdAt: string;
+  linkedSessionId?: string;
+  linkedVoiceId?: string;
+}): Promise<{
+  idea: MemoryIdeaItem;
+  liveMatchedQuestion: ZhihuQuestion | null;
+}> {
+  const baseIdea = buildMemoryIdeaFromUserInput(params);
+  const { cleaned } = redactPrivateTerms(params.rawText.trim());
+
+  let liveMatchedQuestion: ZhihuQuestion | null = null;
+  try {
+    const found = await searchRealZhihuQuestions(cleaned.slice(0, 32));
+    if (found.length > 0) {
+      liveMatchedQuestion = found[0];
+      baseIdea.matchedQuestionId = liveMatchedQuestion.id;
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const targetQTitle = liveMatchedQuestion?.title || "";
+    const rawJsonText = await callZhihuZhidaLLM(
+      "你是知乎创作整理助手。请仅依据用户原话（严禁虚构不存在的人名、学校或经历）整理出一段温暖真诚的知乎经验分享，严格只输出纯 JSON 对象，格式为：{\"title\":\"18字内标题\",\"summary\":\"50字内摘要\",\"points\":[\"要点1\",\"要点2\"],\"draft\":\"120-220字第一人称知乎回答草稿\"}。",
+      `用户原话：${cleaned}\n${targetQTitle ? `拟回答的知乎问题：${targetQTitle}` : ""}`,
+      "zhida-fast-1p5"
+    );
+    if (rawJsonText) {
+      const jsonMatch = rawJsonText.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        const parsed = JSON.parse(jsonMatch[0]) as {
+          title?: string;
+          summary?: string;
+          points?: string[];
+          draft?: string;
+        };
+        if (parsed.title?.trim()) baseIdea.organizedTitle = parsed.title.trim();
+        if (parsed.summary?.trim()) baseIdea.organizedSummary = parsed.summary.trim();
+        if (Array.isArray(parsed.points) && parsed.points.length > 0) {
+          baseIdea.organizedPoints = parsed.points
+            .map((p) => String(p).trim())
+            .filter(Boolean)
+            .slice(0, 3);
+        }
+        if (parsed.draft?.trim()) {
+          baseIdea.draftContent = parsed.draft.trim();
+        }
+      }
+    }
+  } catch {
+    // ignore JSON/network errors, keep deterministic fallback
+  }
+
+  return { idea: baseIdea, liveMatchedQuestion };
 }
 
 export async function analyzeWhisperText(

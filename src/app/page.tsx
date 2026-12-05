@@ -19,6 +19,8 @@ import KanShanStage2D from "@/components/KanShanStage2D";
 import SnowballCreationSheet from "@/components/SnowballCreationSheet";
 import BurrowChatModal from "@/components/BurrowChatModal";
 import {
+  apiConnectZhihuOpenPlatform,
+  apiDisconnectZhihuOpenPlatform,
   apiFeedCodfish,
   apiGetState,
   apiMarkCornerSnowballRead,
@@ -31,6 +33,7 @@ import {
   apiUpdatePetName,
   subscribeCrossTabStore,
 } from "@/lib/client-api";
+import { getStoredZhihuKey } from "@/lib/zhihu-api";
 import {
   PendingVoiceCapture,
   useHoldVoiceRecorder,
@@ -218,6 +221,12 @@ export default function CozyKnowShanApp() {
   const [petNameError, setPetNameError] = useState<string | null>(null);
   const [mbtiMenuOpen, setMbtiMenuOpen] = useState(false);
 
+  // 知乎开放平台 (developer.zhihu.com) 官方 API Key 状态
+  const [zhihuKeyInput, setZhihuKeyInput] = useState("");
+  const [zhihuConnected, setZhihuConnected] = useState(false);
+  const [isConnectingZhihu, setIsConnectingZhihu] = useState(false);
+  const [zhihuStatusMsg, setZhihuStatusMsg] = useState<string | null>(null);
+
   const reactionSeqRef = useRef(0);
   const lastTouchMsRef = useRef(0);
   const lastReactionByZoneRef = useRef<Partial<Record<TouchZone, TouchReactionId>>>({});
@@ -251,6 +260,11 @@ export default function CozyKnowShanApp() {
   }, []);
 
   useEffect(() => {
+    const savedKey = getStoredZhihuKey();
+    if (savedKey) {
+      setZhihuKeyInput(savedKey);
+      setZhihuConnected(true);
+    }
     apiGetState().then((d) => {
       setStore(d.store);
       setAccessories(d.accessories || []);
@@ -391,6 +405,29 @@ export default function CozyKnowShanApp() {
     showToast(`已改名为「${res.store.pet.name}」`);
   };
 
+  const handleConnectZhihuApi = async () => {
+    if (isConnectingZhihu) return;
+    setIsConnectingZhihu(true);
+    setZhihuStatusMsg(null);
+    const res = await apiConnectZhihuOpenPlatform(zhihuKeyInput);
+    setIsConnectingZhihu(false);
+    setStore(res.store);
+    setZhihuStatusMsg(res.message);
+    if (res.ok) {
+      setZhihuConnected(Boolean(getStoredZhihuKey()) || res.ok);
+      showToast("已接入知乎开放平台，真题搜索与知乎直答已就绪！");
+    }
+  };
+
+  const handleDisconnectZhihuApi = () => {
+    const next = apiDisconnectZhihuOpenPlatform();
+    setStore(next);
+    setZhihuKeyInput("");
+    setZhihuConnected(false);
+    setZhihuStatusMsg("已断开知乎开放平台 Key，切回内置演示题库");
+    showToast("已断开知乎 API 密钥");
+  };
+
   const postState = async (payload: Record<string, unknown>) => {
     const d = await apiPostState(payload);
     if (d.error) {
@@ -502,9 +539,32 @@ export default function CozyKnowShanApp() {
         {/* STATUS BAR */}
         <div className="relative z-20 px-7 pt-3 pb-0.5 flex items-center justify-between text-[13px] font-semibold text-[#1e293b]">
           <span>知山 KnowShan</span>
-          <span className="text-[11.5px] text-[#475569]">
-            雪球 {store.cornerSnowballs.length}/{DEMO_CONFIG.MAX_CORNER_SNOWBALLS}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setPetNameDraft(store.pet.name);
+                setPetNameError(null);
+                setEditingPetName(false);
+                setDrawer("settings");
+              }}
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer ${
+                zhihuConnected
+                  ? "bg-[#dcfce7]/90 text-[#15803d]"
+                  : "bg-white/65 hover:bg-white/85 text-[#2563eb]"
+              }`}
+              title="配置知乎开放平台官方 API"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  zhihuConnected ? "bg-[#16a34a]" : "bg-[#3b82f6]"
+                }`}
+              />
+              <span>{zhihuConnected ? "知乎已连" : "接入知乎"}</span>
+            </button>
+            <span className="text-[11.5px] text-[#475569]">
+              雪球 {store.cornerSnowballs.length}/{DEMO_CONFIG.MAX_CORNER_SNOWBALLS}
+            </span>
+          </div>
         </div>
 
         {/* TOP HEADER ROW */}
@@ -873,13 +933,21 @@ export default function CozyKnowShanApp() {
               }
               setDrawer("burrow");
             }}
-            onPublishedSuccess={(nextStore, expGained) => {
+            onOpenZhihuApiSettings={() => {
+              setPetNameDraft(store.pet.name);
+              setPetNameError(null);
+              setEditingPetName(false);
+              setDrawer("settings");
+            }}
+            onPublishedSuccess={(nextStore, expGained, jumpedToZhihu) => {
               setStore(nextStore);
               setDrawer(null);
               triggerStageReaction("publish_celebrate");
               showToast(
                 withPetName(
-                  `发布成功！经验 +${expGained} XP，刘看山开心地蹦了起来～`,
+                  jumpedToZhihu
+                    ? `草稿已复制！在新打开的知乎页面点「写回答」粘贴即可 (+${expGained} XP)`
+                    : `发布成功！经验 +${expGained} XP，刘看山开心地蹦了起来～`,
                   nextStore.pet.name
                 )
               );
@@ -1074,11 +1142,23 @@ export default function CozyKnowShanApp() {
                           key={ans.id}
                           className="p-4 rounded-[22px] bg-[#fff9ed] border border-[#fde68a]/70 space-y-2"
                         >
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <span className="text-[12.5px] font-bold text-[#9a5b25]">
                               {ans.isAnonymous ? "匿名分享" : store.persona.nickname} · 收到 {ans.upvotes} 份赞同
                             </span>
-                            <span className="text-[11px] text-[#a38b73]">{ans.createdAt}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {ans.zhihuUrl && (
+                                <a
+                                  href={ans.zhihuUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-[11px] font-bold text-[#2563eb] hover:underline"
+                                >
+                                  去知乎看原题 ↗
+                                </a>
+                              )}
+                              <span className="text-[11px] text-[#a38b73]">{ans.createdAt}</span>
+                            </div>
                           </div>
                           <div className="text-[13px] font-bold text-[#4c3b2e]">
                             {ans.questionTitle}
@@ -1111,6 +1191,69 @@ export default function CozyKnowShanApp() {
                       allMbti.find((m) => m.code === store.persona.mbti) || allMbti[0];
                     return (
                       <div className="space-y-3">
+                        {/* 知乎开放平台官方 API 接入卡片 */}
+                        <div className="p-4 rounded-[22px] bg-gradient-to-br from-[#eff6ff] to-white shadow-xs border border-[#bfdbfe] space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  zhihuConnected ? "bg-[#16a34a]" : "bg-[#3b82f6]"
+                                }`}
+                              />
+                              <span className="text-[14px] font-bold text-[#1e3a8a]">
+                                知乎开放平台官方 API
+                              </span>
+                            </div>
+                            <a
+                              href="https://developer.zhihu.com"
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2.5 py-1 rounded-full bg-white border border-[#bfdbfe] text-[11.5px] font-bold text-[#2563eb] hover:bg-[#dbeafe]/50 transition"
+                            >
+                              1. 领免费 Key ↗
+                            </a>
+                          </div>
+
+                          <p className="text-[11.5px] text-[#52657c] leading-relaxed">
+                            用知乎号登录 <span className="font-semibold">developer.zhihu.com</span> → 个人中心复制 <span className="font-semibold">Access Secret</span> 粘贴到下方，即可实时调通全站真题搜索、热榜与知乎直答 AI（密钥仅存在你本机浏览器）。
+                          </p>
+
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="password"
+                              value={zhihuKeyInput}
+                              onChange={(e) => setZhihuKeyInput(e.target.value)}
+                              placeholder="粘贴 Access Secret…"
+                              className="flex-1 min-w-0 rounded-[14px] bg-white border border-[#cbd5e1] px-3 py-2 text-[12.5px] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#93c5fd]"
+                            />
+                            <button
+                              disabled={isConnectingZhihu || !zhihuKeyInput.trim()}
+                              onClick={handleConnectZhihuApi}
+                              className="px-3.5 py-2 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-45 text-white text-[12px] font-bold cursor-pointer transition shrink-0"
+                            >
+                              {isConnectingZhihu ? "验证中…" : zhihuConnected ? "重新同步" : "验证连接"}
+                            </button>
+                            {zhihuConnected && (
+                              <button
+                                onClick={handleDisconnectZhihuApi}
+                                className="px-2.5 py-2 rounded-full bg-[#eef3fa] text-[#647890] text-[11.5px] font-bold cursor-pointer shrink-0"
+                              >
+                                断开
+                              </button>
+                            )}
+                          </div>
+
+                          {zhihuStatusMsg && (
+                            <div
+                              className={`text-[11.5px] font-semibold ${
+                                zhihuConnected ? "text-[#15803d]" : "text-[#b45309]"
+                              }`}
+                            >
+                              {zhihuStatusMsg}
+                            </div>
+                          )}
+                        </div>
+
                         {/* 宠物改名 */}
                         <div className="p-4 rounded-[22px] bg-white shadow-xs border border-[#e3eefb] space-y-2">
                           <div className="flex items-center justify-between">
