@@ -6,7 +6,6 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import {
   HoardedItem,
   PetState,
-  QuestionSnowball,
   TouchReactionId,
   TouchZone,
 } from "@/types/knowshan";
@@ -27,9 +26,6 @@ import {
 export interface KanShanStage3DProps {
   pet: PetState;
   hoardedItems: HoardedItem[];
-  activeSnowball: QuestionSnowball | null;
-  isRollingSnowball: boolean;
-  rollProgress: number; // 0..1
   activeReaction: { id: TouchReactionId; seq: number } | null;
   isHuntingTreasure: boolean;
   isRecordingNose: boolean;
@@ -37,14 +33,13 @@ export interface KanShanStage3DProps {
   recordingSec: number;
   onTouchZone: (zone: TouchZone) => void;
   onNosePointerDown: () => void;
-  onTapSnowballAction: () => void;
   onSelectHoardItem: (item: HoardedItem) => void;
   shouldSuppressClick: () => boolean;
 }
 
 const TREASURE_SPOTS: [number, number, number][] = [
-  [0.62, -1.274, 1.06],
-  [0.92, -1.274, 0.58],
+  [0.64, -1.274, 1.04],
+  [0.92, -1.274, 0.56],
   [-0.64, -0.738, -1.20],
 ];
 
@@ -69,9 +64,6 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/**
- * 带有冰蓝色雪花纹理斑点的雪球贴图，确保球体滚动旋转时肉眼清晰可见
- */
 function createSnowballRollingTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 256;
@@ -81,29 +73,19 @@ function createSnowballRollingTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 256, 256);
 
   const spots = [
-    [42, 68, 18],
-    [120, 44, 14],
-    [202, 82, 20],
-    [68, 154, 16],
-    [156, 138, 22],
-    [224, 186, 15],
-    [98, 216, 19],
-    [34, 210, 13],
+    [42, 68, 16],
+    [120, 44, 12],
+    [202, 82, 18],
+    [68, 154, 15],
+    [156, 138, 19],
+    [224, 186, 14],
   ];
   spots.forEach(([x, y, r], i) => {
-    ctx.fillStyle = i % 2 === 0 ? "rgba(191, 219, 254, 0.62)" : "rgba(224, 242, 254, 0.85)";
+    ctx.fillStyle = i % 2 === 0 ? "rgba(191, 219, 254, 0.55)" : "rgba(224, 242, 254, 0.8)";
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   });
-
-  // 柔和雪纹条带辅助识别滚动方向
-  ctx.strokeStyle = "rgba(186, 216, 248, 0.45)";
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.moveTo(0, 128);
-  ctx.bezierCurveTo(80, 96, 176, 160, 256, 128);
-  ctx.stroke();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -113,9 +95,6 @@ function createSnowballRollingTexture(): THREE.CanvasTexture {
 export default function KanShanStage3D({
   pet,
   hoardedItems,
-  activeSnowball,
-  isRollingSnowball,
-  rollProgress,
   activeReaction,
   isHuntingTreasure,
   isRecordingNose,
@@ -123,15 +102,12 @@ export default function KanShanStage3D({
   recordingSec,
   onTouchZone,
   onNosePointerDown,
-  onTapSnowballAction,
   onSelectHoardItem,
   shouldSuppressClick,
 }: KanShanStage3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const petRef = useRef(pet);
   const hoardRef = useRef(hoardedItems);
-  const activeSnowballRef = useRef(activeSnowball);
-  const rollingRef = useRef({ active: isRollingSnowball, progress: rollProgress });
   const reactionStateRef = useRef<{ id: TouchReactionId | null; elapsed: number; seq: number }>({
     id: null,
     elapsed: 99,
@@ -144,7 +120,6 @@ export default function KanShanStage3D({
   const callbacksRef = useRef({
     onTouchZone,
     onNosePointerDown,
-    onTapSnowballAction,
     onSelectHoardItem,
     shouldSuppressClick,
   });
@@ -165,36 +140,21 @@ export default function KanShanStage3D({
     lookY: 0,
   });
 
-  const rotYRef = useRef(0.28);
+  const rotYRef = useRef(0.24);
   const rebuildTreasuresRef = useRef<((items: HoardedItem[]) => void) | null>(null);
 
   useEffect(() => {
     callbacksRef.current = {
       onTouchZone,
       onNosePointerDown,
-      onTapSnowballAction,
       onSelectHoardItem,
       shouldSuppressClick,
     };
-  }, [
-    onTouchZone,
-    onNosePointerDown,
-    onTapSnowballAction,
-    onSelectHoardItem,
-    shouldSuppressClick,
-  ]);
+  }, [onTouchZone, onNosePointerDown, onSelectHoardItem, shouldSuppressClick]);
 
   useEffect(() => {
     petRef.current = pet;
   }, [pet]);
-
-  useEffect(() => {
-    activeSnowballRef.current = activeSnowball;
-  }, [activeSnowball]);
-
-  useEffect(() => {
-    rollingRef.current = { active: isRollingSnowball, progress: rollProgress };
-  }, [isRollingSnowball, rollProgress]);
 
   useEffect(() => {
     if (activeReaction && activeReaction.seq !== reactionStateRef.current.seq) {
@@ -203,8 +163,11 @@ export default function KanShanStage3D({
         elapsed: 0,
         seq: activeReaction.seq,
       };
-      if (activeReaction.id === "body_happy_hop") {
-        springRef.current.jumpY = 0.24;
+      if (
+        activeReaction.id === "body_happy_hop" ||
+        activeReaction.id === "publish_celebrate"
+      ) {
+        springRef.current.jumpY = 0.25;
         springRef.current.sx = 0.94;
         springRef.current.sy = 1.08;
         springRef.current.earVel += 0.45;
@@ -313,7 +276,7 @@ export default function KanShanStage3D({
     backRimRight.position.set(2.4, 2.8, -3.2);
     scene.add(backRimRight);
 
-    // Arctic Room Environment
+    // Arctic Room
     const roomGroup = new THREE.Group();
     scene.add(roomGroup);
 
@@ -343,7 +306,6 @@ export default function KanShanStage3D({
     iceSheen.position.set(0, -1.378, 1.25);
     roomGroup.add(iceSheen);
 
-    // Sofa
     const sofaGroup = new THREE.Group();
     sofaGroup.position.set(-1.26, -1.36, -1.45);
     sofaGroup.rotation.y = 0.36;
@@ -375,7 +337,6 @@ export default function KanShanStage3D({
     });
     roomGroup.add(sofaGroup);
 
-    // Paw Rug
     const pawRug = new THREE.Group();
     pawRug.position.set(0, -1.37, 0.12);
     const rugBlue = new THREE.MeshStandardMaterial({ color: 0x7fb6f3, roughness: 0.92 });
@@ -416,17 +377,17 @@ export default function KanShanStage3D({
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
     );
     kanshanShadow.rotation.x = -Math.PI / 2;
-    kanshanShadow.position.set(0.11, -1.273, 0.22);
+    kanshanShadow.position.set(0.14, -1.273, 0.22);
     roomGroup.add(kanshanShadow);
 
-    const snowShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.62, 0.50),
+    const ambientSnowShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.52, 0.42),
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
     );
-    snowShadow.rotation.x = -Math.PI / 2;
-    snowShadow.position.set(-0.58, -1.273, 0.28);
-    snowShadow.visible = false;
-    roomGroup.add(snowShadow);
+    ambientSnowShadow.rotation.x = -Math.PI / 2;
+    ambientSnowShadow.position.set(-0.50, -1.273, 0.24);
+    ambientSnowShadow.visible = false;
+    roomGroup.add(ambientSnowShadow);
 
     // Room Treasures
     const treasuresGroup = new THREE.Group();
@@ -456,10 +417,11 @@ export default function KanShanStage3D({
     rebuildTreasures(hoardRef.current);
 
     // =========================================================
-    // ROLLING & GROWING QUESTION SNOWBALL (Hidden when no saved voice record!)
+    // PURE-ATMOSPHERE AMBIENT SNOWBALL & MINI SNOWMAN PROP
+    // （刘看山待机时偶尔自己滚雪球、堆雪人玩耍，纯背景氛围，不弹任何框！）
     // =========================================================
     const rugTopY = -1.276;
-    const baseSnowRadius = 0.24;
+    const baseSnowR = 0.20;
     const snowRollTex = createSnowballRollingTexture();
     const snowMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
@@ -470,37 +432,45 @@ export default function KanShanStage3D({
       emissive: 0xf8fbff,
       emissiveIntensity: 0.08,
     });
-
-    const snowBallGroup = new THREE.Group();
-    snowBallGroup.position.set(-0.66, rugTopY + baseSnowRadius * 1.04, 0.24);
-    snowBallGroup.visible = false;
-    roomGroup.add(snowBallGroup);
-
-    const snowSphere = new THREE.Mesh(new THREE.SphereGeometry(baseSnowRadius, 32, 28), snowMat);
-    snowSphere.castShadow = true;
-    snowSphere.receiveShadow = true;
-    snowSphere.name = "snowman";
-    snowBallGroup.add(snowSphere);
-
-    // 贴合球面外沿的浅雪块凸起（严格控制在球半径之内，清晰表现滚动且绝不产生隐形外刺）
-    const fleckMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.7 });
-    [
-      [0.142, 0.105, 0.105],
-      [-0.135, 0.10, 0.122],
-      [0.045, -0.152, 0.132],
-      [-0.108, -0.098, -0.142],
-    ].forEach(([fx, fy, fz]) => {
-      const fleck = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), fleckMat);
-      fleck.position.set(fx, fy, fz);
-      fleck.name = "snowman";
-      snowBallGroup.add(fleck);
+    const pupilMat = new THREE.MeshStandardMaterial({
+      color: 0x161b24,
+      roughness: 0.22,
+      metalness: 0.08,
     });
+
+    const ambientSnowGroup = new THREE.Group();
+    ambientSnowGroup.visible = false;
+    roomGroup.add(ambientSnowGroup);
+
+    const ambientBaseBall = new THREE.Mesh(
+      new THREE.SphereGeometry(baseSnowR, 28, 24),
+      snowMat
+    );
+    ambientBaseBall.castShadow = true;
+    ambientBaseBall.receiveShadow = true;
+    ambientSnowGroup.add(ambientBaseBall);
+
+    const ambientHeadGroup = new THREE.Group();
+    ambientHeadGroup.position.set(0, baseSnowR * 1.48, 0);
+    ambientHeadGroup.visible = false;
+    const ambientHeadBall = new THREE.Mesh(
+      new THREE.SphereGeometry(baseSnowR * 0.68, 24, 20),
+      snowMat
+    );
+    ambientHeadBall.castShadow = true;
+    ambientHeadGroup.add(ambientHeadBall);
+    [-1, 1].forEach((side) => {
+      const pebble = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 10), pupilMat);
+      pebble.position.set(side * 0.038, 0.015, baseSnowR * 0.65);
+      ambientHeadGroup.add(pebble);
+    });
+    ambientSnowGroup.add(ambientHeadGroup);
 
     // =========================================================
     // STANDING LIU KANSHAN
     // =========================================================
     const S = 0.86;
-    const baseCharX = 0.12;
+    const baseCharX = 0.14;
     const baseCharY = rugTopY + 0.796 * S;
 
     const charRoot = new THREE.Group();
@@ -553,17 +523,11 @@ export default function KanShanStage3D({
       clearcoat: 0.35,
       clearcoatRoughness: 0.28,
     });
-    const pupilMat = new THREE.MeshStandardMaterial({
-      color: 0x161b24,
-      roughness: 0.22,
-      metalness: 0.08,
-    });
 
     const whiteBodyMesh = buildSmoothSDFMesh(76, vinylWhiteMat, evalCartoonKanshanSDF);
     whiteBodyMesh.scale.setScalar(S);
     whiteBodyMesh.castShadow = true;
     whiteBodyMesh.receiveShadow = true;
-    whiteBodyMesh.name = "kanshan_sdf";
     kanshanRig.add(whiteBodyMesh);
 
     const posAttr = whiteBodyMesh.geometry.getAttribute("position") as THREE.BufferAttribute;
@@ -581,11 +545,9 @@ export default function KanShanStage3D({
     const tailBall = new THREE.Mesh(new THREE.SphereGeometry(0.155 * S, 28, 24), vinylWhiteMat);
     tailBall.position.set(0, 0, -0.11 * S);
     tailBall.castShadow = true;
-    tailBall.name = "body_part";
     tailPivot.add(tailBall);
     kanshanRig.add(tailPivot);
 
-    // Black Nose Hotspot
     const blackNoseMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 36), noseCapMat);
     blackNoseMesh.scale.set(0.146 * S, 0.142 * S, 0.136 * S);
     blackNoseMesh.position.set(0, (0.318 - neckPivotY) * S, 0.495 * S);
@@ -594,7 +556,6 @@ export default function KanShanStage3D({
     blackNoseMesh.name = "nose";
     headBone.add(blackNoseMesh);
 
-    // Listening Ring around Nose during active voice capture
     const listenRing = new THREE.Mesh(
       new THREE.RingGeometry(0.175 * S, 0.205 * S, 36),
       new THREE.MeshBasicMaterial({
@@ -655,7 +616,6 @@ export default function KanShanStage3D({
     const rightLeg = buildStandingLeg(1, S, charcoalLimbMat);
     kanshanRig.add(leftLeg.root, rightLeg.root);
 
-    // Accessories & Codfish Prop (shown when equipped OR during feeding animation!)
     const headOffsetGroup = new THREE.Group();
     headOffsetGroup.position.y = -neckPivotY * S;
     headBone.add(headOffsetGroup);
@@ -679,7 +639,7 @@ export default function KanShanStage3D({
     rightArm.wrist.add(fishGroup);
 
     // =========================================================
-    // 4-HOTSPOT RAYCASTER (头顶 crown / 脸颊 cheek / 身体 body / 鼻子 nose)
+    // RAYCASTER (热区互动与 360° 拖拽旋转)
     // =========================================================
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -704,11 +664,6 @@ export default function KanShanStage3D({
 
       const noseHits = raycaster.intersectObject(blackNoseMesh, false);
       if (noseHits.length > 0) return { kind: "nose", zone: "nose" };
-
-      if (snowBallGroup.visible) {
-        const snowHits = raycaster.intersectObject(snowBallGroup, true);
-        if (snowHits.length > 0) return { kind: "snowman" };
-      }
 
       const bodyHits = raycaster.intersectObjects(
         [whiteBodyMesh, tailBall, leftArm.root, rightArm.root, leftLeg.root, rightLeg.root],
@@ -765,7 +720,6 @@ export default function KanShanStage3D({
     };
 
     const onUp = (e: PointerEvent) => {
-      // 若刚从鼻子按压/长按松开，由共享录音器处理结束或短按，此处绝不补触发身体/脸部触摸！
       if (pressedNose || recRef.current || callbacksRef.current.shouldSuppressClick()) {
         pressedNose = false;
         dragging = false;
@@ -779,8 +733,6 @@ export default function KanShanStage3D({
           const idx = Number(hit.kind.split("_")[1]);
           const item = hoardRef.current[idx];
           if (item) callbacksRef.current.onSelectHoardItem(item);
-        } else if (hit?.kind === "snowman") {
-          callbacksRef.current.onTapSnowballAction();
         } else if (hit?.kind === "touch_zone" && hit.zone && hit.zone !== "nose") {
           callbacksRef.current.onTouchZone(hit.zone);
         }
@@ -802,20 +754,40 @@ export default function KanShanStage3D({
     resizeObserver.observe(container);
 
     // =========================================================
-    // ANIMATION LOOP
+    // ANIMATION LOOP (含纯氛围玩雪、滚雪球、堆雪人 26s 自然循环)
     // =========================================================
     let raf = 0;
     const clock = new THREE.Clock();
     const headQuat = new THREE.Quaternion();
     const headEuler = new THREE.Euler();
 
+    const legL1 = 0.138 * S;
+    const legL2 = 0.138 * S;
+    const hipLocalY = -0.455 * S;
+    const hipLocalZ = -0.005 * S;
+
+    const computeGroundedLegOffsetY = (
+      pitch: number,
+      hL: number,
+      kL: number,
+      hR: number,
+      kR: number
+    ): number => {
+      const dropL =
+        legL1 * Math.cos(pitch + hL) + legL2 * Math.cos(pitch + hL + kL);
+      const dropR =
+        legL1 * Math.cos(pitch + hR) + legL2 * Math.cos(pitch + hR + kR);
+      const maxLegDrop = Math.max(dropL, dropR);
+      const hipDeltaY =
+        hipLocalY * (Math.cos(pitch) - 1) - hipLocalZ * Math.sin(pitch);
+      return maxLegDrop - (legL1 + legL2) - hipDeltaY;
+    };
+
     const animate = () => {
       raf = requestAnimationFrame(animate);
       const dt = Math.min(0.05, clock.getDelta());
       const t = clock.elapsedTime;
       const curPet = petRef.current;
-      const curSnow = activeSnowballRef.current;
-      const rollState = rollingRef.current;
       const hunting = huntingRef.current;
       const rec = recRef.current;
 
@@ -825,13 +797,14 @@ export default function KanShanStage3D({
       const rxn = reactionStateRef.current;
       if (rxn.id) {
         rxn.elapsed += dt;
-        const maxDur = rxn.id === "feeding_happy" ? 1.8 : 1.05;
+        const maxDur =
+          rxn.id === "feeding_happy" || rxn.id === "publish_celebrate" ? 1.8 : 1.05;
         if (rxn.elapsed > maxDur) {
           rxn.id = null;
         }
       }
 
-      // Room treasures gentle float
+      // Treasures float
       sp.treasureScale += (1 - sp.treasureScale) * 0.12;
       treasuresGroup.scale.setScalar(sp.treasureScale);
       activePods.forEach((pod, idx) => {
@@ -855,19 +828,24 @@ export default function KanShanStage3D({
       scarfGroup.visible = eq.includes("zhihu_scarf");
       beanieGroup.visible = eq.includes("camp_beanie");
       muffsGroup.visible = eq.includes("ear_muffs");
-      // 喂食动画期间即使未装备挂件也在手心展示银鳕鱼
       fishGroup.visible = eq.includes("codfish_plush") || rxn.id === "feeding_happy";
 
-      // Listening ring animation
       listenRing.visible = rec;
       if (rec) {
-        const pulse = 1 + Math.sin(t * 9) * 0.12;
-        listenRing.scale.setScalar(pulse);
+        listenRing.scale.setScalar(1 + Math.sin(t * 9) * 0.12);
       }
 
       // =========================================================
-      // SNOWBALL VISIBILITY & ZERO-CLIPPING 4-PHASE ROLL CHOREOGRAPHY
+      // 26 秒纯氛围待机循环：安静呼吸 -> 自己滚雪球 -> 堆小雪人拍拍 -> 伸懒腰
+      // （纯氛围演绎，不弹任何框，与左下角待处理雪球无因果关系）
       // =========================================================
+      const cycle = t % 26.0;
+      const canPlayAmbientSnow =
+        !rec && !hunting && !rxn.id && !dragging && sp.userRotatedTimer <= 0;
+
+      const isAmbientSnowWindow = canPlayAmbientSnow && cycle >= 7.5 && cycle < 18.5;
+      const isStretching = canPlayAmbientSnow && cycle >= 21.0 && cycle < 23.2;
+
       let targetCharX = baseCharX;
       let targetCharZ = 0.20;
       let targetBodyYaw = 0.24;
@@ -875,202 +853,166 @@ export default function KanShanStage3D({
       let bodyOffsetY = 0;
       let bodySwayX = 0;
 
-      // 精确双骨骼下肢正向运动学：保证深蹲与迈步时最低支撑脚靴底 100% 贴合地毯表面，绝不陷入地板穿模
-      const legL1 = 0.138 * S;
-      const legL2 = 0.138 * S;
-      const hipLocalY = -0.455 * S;
-      const hipLocalZ = -0.005 * S;
-      const computeGroundedLegOffsetY = (
-        pitch: number,
-        hL: number,
-        kL: number,
-        hR: number,
-        kR: number
-      ): number => {
-        const dropL =
-          legL1 * Math.cos(pitch + hL) + legL2 * Math.cos(pitch + hL + kL);
-        const dropR =
-          legL1 * Math.cos(pitch + hR) + legL2 * Math.cos(pitch + hR + kR);
-        const maxLegDrop = Math.max(dropL, dropR);
-        const hipDeltaY =
-          hipLocalY * (Math.cos(pitch) - 1) - hipLocalZ * Math.sin(pitch);
-        return maxLegDrop - (legL1 + legL2) - hipDeltaY;
-      };
+      let ambHipL = 0;
+      let ambKneeL = 0;
+      let ambHipR = 0;
+      let ambKneeR = 0;
+      let ambArmShX = -0.06;
+      let ambArmShY = 0;
+      let ambArmShZ = 0.21;
+      let ambArmElX = -0.26;
+      let ambArmElZ = 0;
+      let ambPushBob = 0;
 
-      let rollHipL = 0;
-      let rollKneeL = 0;
-      let rollHipR = 0;
-      let rollKneeR = 0;
-      let rollArmShX = -0.06;
-      let rollArmShY = 0;
-      let rollArmShZ = 0.21;
-      let rollArmElX = -0.26;
-      let rollArmElZ = 0;
-      let rollPushBob = 0;
+      const handClearance = 0.345;
 
-      // 普通无素材待机：眨眼 + 呼吸 + 周期性伸懒腰
-      const idleCycle = t % 12.0;
-      const isStretching =
-        !curSnow &&
-        !rollState.active &&
-        !rec &&
-        !hunting &&
-        !rxn.id &&
-        idleCycle > 7.2 &&
-        idleCycle < 9.4;
+      if (isAmbientSnowWindow) {
+        const localT = cycle - 7.5; // 0..11s
 
-      const handClearance = 0.338; // 双臂前伸越过胸口，四指手掌刚好贴在雪球表面推球，肚皮保持约 5cm 安全间距
-
-      if (!curSnow) {
-        snowBallGroup.visible = false;
-        snowShadow.visible = false;
-      } else if (rollState.active) {
-        const p = Math.max(0, Math.min(1, rollState.progress));
-
-        if (p < 0.18) {
-          // 阶段 A（0.00 -> 0.18）：先转身向右走位腾出空间，此时雪球未生成，彻底避免横穿踩球
-          snowBallGroup.visible = false;
-          snowShadow.visible = false;
-          const u = smoothstep(0, 0.18, p);
-          const gatherStartR = baseSnowRadius * 0.22;
-          const gatherCharX = -0.02 + gatherStartR + handClearance;
-
-          targetCharX = baseCharX + (gatherCharX - baseCharX) * u;
+        if (localT < 1.4) {
+          // 1) 转身向右走位准备玩雪
+          ambientSnowGroup.visible = false;
+          ambientSnowShadow.visible = false;
+          const u = smoothstep(0, 1.4, localT);
+          const startR = baseSnowR * 0.28;
+          const gatherX = -0.04 + startR + handClearance;
+          targetCharX = baseCharX + (gatherX - baseCharX) * u;
           targetBodyYaw = 0.24 + (-1.38 - 0.24) * u;
           rigPitch = 0.22 * u;
 
           const step = Math.sin(u * Math.PI * 2);
-          const liftL = Math.max(0, step);
-          const liftR = Math.max(0, -step);
-          rollHipL = -0.18 * u - liftL * 0.26;
-          rollKneeL = 0.34 * u + liftL * 0.48;
-          rollHipR = -0.18 * u - liftR * 0.26;
-          rollKneeR = 0.34 * u + liftR * 0.48;
+          ambHipL = -0.16 * u - Math.max(0, step) * 0.24;
+          ambKneeL = 0.32 * u + Math.max(0, step) * 0.45;
+          ambHipR = -0.16 * u - Math.max(0, -step) * 0.24;
+          ambKneeR = 0.32 * u + Math.max(0, -step) * 0.45;
 
-          // 双臂从身体外侧向前伸出（经过较窄的上胸区域，绝不切过下腹白肚皮）
-          rollArmShX = -0.06 - 1.24 * u;
-          rollArmShY = 0.10 * u;
-          rollArmShZ = 0.21 + 0.14 * u;
-          rollArmElX = -0.26 + 0.08 * u;
-          rollArmElZ = 0.26 * u;
-        } else if (p < 0.38) {
-          // 阶段 B（0.18 -> 0.38）：蹲下俯身聚雪，靴底严格贴地，双手前伸贴住小雪球拍雪
-          snowBallGroup.visible = true;
-          snowShadow.visible = true;
-          const u = smoothstep(0.18, 0.38, p);
-          const sc = 0.22 + u * 0.20;
-          const rSnow = baseSnowRadius * sc;
-          const sx = -0.02;
+          ambArmShX = -0.06 - 1.16 * u;
+          ambArmShY = 0.10 * u;
+          ambArmShZ = 0.21 + 0.14 * u;
+          ambArmElX = -0.26 + 0.10 * u;
+          ambArmElZ = 0.26 * u;
+        } else if (localT < 3.2) {
+          // 2) 蹲下团起小雪球
+          ambientSnowGroup.visible = true;
+          ambientHeadGroup.visible = false;
+          ambientSnowShadow.visible = true;
+          const u = smoothstep(1.4, 3.2, localT);
+          const sc = 0.28 + u * 0.22;
+          const rSnow = baseSnowR * sc;
+          const sx = -0.04;
 
-          snowBallGroup.scale.setScalar(sc);
-          snowBallGroup.position.set(sx, rugTopY + rSnow, 0.24);
-          snowBallGroup.rotation.set(0, 0, u * 0.85);
-          snowShadow.position.set(sx, -1.273, 0.24);
-          snowShadow.scale.setScalar(sc * 0.95);
+          ambientSnowGroup.scale.setScalar(sc);
+          ambientSnowGroup.position.set(sx, rugTopY + rSnow, 0.24);
+          ambientBaseBall.rotation.set(0, 0, u * 0.9);
+          ambientSnowShadow.position.set(sx, -1.273, 0.24);
+          ambientSnowShadow.scale.setScalar(sc);
 
           targetCharX = sx + rSnow + handClearance;
           targetBodyYaw = -1.38;
 
           const sq = Math.sin(u * Math.PI * 0.6 + 0.4);
-          rigPitch = 0.28 * sq;
-          rollHipL = -0.78 * sq;
-          rollKneeL = 1.48 * sq;
-          rollHipR = -0.78 * sq;
-          rollKneeR = 1.48 * sq;
+          rigPitch = 0.26 * sq;
+          ambHipL = -0.72 * sq;
+          ambKneeL = 1.38 * sq;
+          ambHipR = -0.72 * sq;
+          ambKneeR = 1.38 * sq;
 
-          rollPushBob = Math.sin(p * 48) * 0.07;
-          rollArmShX = -1.18;
-          rollArmShY = 0.10;
-          rollArmShZ = 0.35;
-          rollArmElX = -0.16;
-          rollArmElZ = 0.28;
-        } else if (p < 0.86) {
-          // 阶段 C（0.38 -> 0.86）：双手前伸贴合球面往左推球滚动并明显变大
-          snowBallGroup.visible = true;
-          snowShadow.visible = true;
-          const u = smoothstep(0.38, 0.86, p);
-          const sc = 0.42 + u * 0.62; // 从 0.42 滚大至 1.04
-          const rSnow = baseSnowRadius * sc;
-          const sx = -0.02 - u * 0.64; // 从 -0.02 滚至 -0.66
+          ambPushBob = Math.sin(t * 14) * 0.06;
+          ambArmShX = -1.16;
+          ambArmShY = 0.10;
+          ambArmShZ = 0.35;
+          ambArmElX = -0.16;
+          ambArmElZ = 0.26;
+        } else if (localT < 6.4) {
+          // 3) 自己推着雪球往左滚大
+          ambientSnowGroup.visible = true;
+          ambientHeadGroup.visible = false;
+          ambientSnowShadow.visible = true;
+          const u = smoothstep(3.2, 6.4, localT);
+          const sc = 0.50 + u * 0.50;
+          const rSnow = baseSnowR * sc;
+          const sx = -0.04 - u * 0.48; // 滚至 -0.52
 
-          snowBallGroup.scale.setScalar(sc);
-          snowBallGroup.position.set(sx, rugTopY + rSnow, 0.24);
-          snowBallGroup.rotation.z = 0.85 + u * Math.PI * 4.2;
-          snowBallGroup.rotation.x = Math.sin(u * 8) * 0.08;
-          snowShadow.position.set(sx, -1.273, 0.24);
-          snowShadow.scale.setScalar(sc);
+          ambientSnowGroup.scale.setScalar(sc);
+          ambientSnowGroup.position.set(sx, rugTopY + rSnow, 0.24);
+          ambientBaseBall.rotation.z = 0.9 + u * Math.PI * 3.6;
+          ambientSnowShadow.position.set(sx, -1.273, 0.24);
+          ambientSnowShadow.scale.setScalar(sc);
 
           targetCharX = sx + rSnow + handClearance;
           targetBodyYaw = -1.38;
-          rigPitch = 0.24;
+          rigPitch = 0.22;
 
-          const walk = Math.sin(u * Math.PI * 6);
-          const liftL = Math.max(0, walk);
-          const liftR = Math.max(0, -walk);
-          rollHipL = -0.26 - liftL * 0.36;
-          rollKneeL = 0.48 + liftL * 0.60;
-          rollHipR = -0.26 - liftR * 0.36;
-          rollKneeR = 0.48 + liftR * 0.60;
+          const walk = Math.sin(u * Math.PI * 5);
+          ambHipL = -0.24 - Math.max(0, walk) * 0.34;
+          ambKneeL = 0.46 + Math.max(0, walk) * 0.56;
+          ambHipR = -0.24 - Math.max(0, -walk) * 0.34;
+          ambKneeR = 0.46 + Math.max(0, -walk) * 0.56;
 
-          rollPushBob = walk * 0.05;
-          rollArmShX = -1.22 + u * 0.14; // 双手向前平伸抵住雪球右上方推动
-          rollArmShY = 0.10;
-          rollArmShZ = 0.34;
-          rollArmElX = -0.16;
-          rollArmElZ = 0.26;
+          ambPushBob = walk * 0.05;
+          ambArmShX = -1.18 + u * 0.12;
+          ambArmShY = 0.10;
+          ambArmShZ = 0.34;
+          ambArmElX = -0.16;
+          ambArmElZ = 0.26;
+        } else if (localT < 9.4) {
+          // 4) 堆成可爱小雪人，站直开心地拍拍雪人脑袋
+          ambientSnowGroup.visible = true;
+          ambientHeadGroup.visible = true;
+          ambientSnowShadow.visible = true;
+          const u = smoothstep(6.4, 7.2, localT);
+          const sx = -0.52;
+          ambientSnowGroup.scale.setScalar(1.0);
+          ambientSnowGroup.position.set(sx, rugTopY + baseSnowR, 0.24);
+          ambientBaseBall.rotation.z = 0;
+          ambientHeadGroup.scale.setScalar(u);
+          ambientSnowShadow.position.set(sx, -1.273, 0.24);
+          ambientSnowShadow.scale.setScalar(1.0);
+
+          const standBackU = smoothstep(6.4, 7.4, localT);
+          const endPushX = sx + baseSnowR + handClearance;
+          targetCharX = endPushX + (baseCharX - endPushX) * standBackU;
+          targetBodyYaw = -1.38 + (-0.28 - -1.38) * standBackU;
+          rigPitch = 0.22 * (1 - standBackU);
+
+          ambPushBob = Math.sin(t * 8) * 0.08;
+          ambArmShX = -0.52;
+          ambArmShY = 0.06;
+          ambArmShZ = 0.32;
+          ambArmElX = -0.35;
+          ambArmElZ = 0.18;
         } else {
-          // 阶段 D（0.86 -> 1.00）：雪球停稳在左侧（-0.66），角色沿外侧收手退回原位站直
-          snowBallGroup.visible = true;
-          snowShadow.visible = true;
-          const u = smoothstep(0.86, 1.0, p);
-          const sc = 1.04;
-          const rSnow = baseSnowRadius * sc;
-          const sx = -0.66;
+          // 5) 氛围小雪人轻柔融回雪毯，刘看山悠闲转回正面待机
+          const fadeU = 1 - smoothstep(9.4, 11.0, localT);
+          ambientSnowGroup.visible = fadeU > 0.04;
+          ambientHeadGroup.visible = fadeU > 0.04;
+          ambientSnowShadow.visible = fadeU > 0.04;
+          ambientSnowGroup.scale.setScalar(Math.max(0.01, fadeU));
+          ambientSnowGroup.position.set(-0.52, rugTopY + baseSnowR * fadeU, 0.24);
+          ambientSnowShadow.scale.setScalar(fadeU);
 
-          snowBallGroup.scale.setScalar(sc);
-          snowBallGroup.position.set(sx, rugTopY + rSnow, 0.24);
-          snowShadow.position.set(sx, -1.273, 0.24);
-          snowShadow.scale.setScalar(sc);
-
-          const endPushX = sx + rSnow + handClearance;
-          targetCharX = endPushX + (baseCharX - endPushX) * u;
-          targetBodyYaw = -1.38 + (0.24 - -1.38) * u;
-          rigPitch = 0.24 * (1 - u);
-
-          rollHipL = -0.26 * (1 - u);
-          rollKneeL = 0.48 * (1 - u);
-          rollHipR = -0.26 * (1 - u);
-          rollKneeR = 0.48 * (1 - u);
-
-          rollArmShX = -1.08 * (1 - u) + -0.06 * u;
-          rollArmShY = 0.10 * (1 - u);
-          rollArmShZ = 0.38 * (1 - u) + 0.21 * u;
-          rollArmElX = -0.16 * (1 - u) + -0.26 * u;
-          rollArmElZ = 0.26 * (1 - u);
+          const backU = smoothstep(9.4, 11.0, localT);
+          targetCharX = baseCharX;
+          targetBodyYaw = -0.28 + (0.24 - -0.28) * backU;
+          ambArmShX = -0.52 * (1 - backU) + -0.06 * backU;
+          ambArmShZ = 0.32 * (1 - backU) + 0.21 * backU;
+          ambArmElX = -0.35 * (1 - backU) + -0.26 * backU;
         }
 
         bodyOffsetY = computeGroundedLegOffsetY(
           rigPitch,
-          rollHipL,
-          rollKneeL,
-          rollHipR,
-          rollKneeR
+          ambHipL,
+          ambKneeL,
+          ambHipR,
+          ambKneeR
         );
       } else {
-        // 已完成滚雪球并停稳在身旁左侧（x = -0.66，与站立角色留足清晰间距）
-        snowBallGroup.visible = true;
-        snowShadow.visible = true;
-        const gentleBob =
-          curSnow.status === "organizing" ? Math.sin(t * 5.5) * 0.025 : 0;
-        const sc = 1.04 + gentleBob;
-        snowBallGroup.scale.set(sc, sc - gentleBob * 0.5, sc);
-        snowBallGroup.position.set(-0.66, rugTopY + baseSnowRadius * 1.04, 0.24);
-        snowShadow.position.set(-0.66, -1.273, 0.24);
-        snowShadow.scale.setScalar(1.04);
+        ambientSnowGroup.visible = false;
+        ambientSnowShadow.visible = false;
       }
 
       // =========================================================
-      // HEAD, EYES, ARMS & LEGS POSE BY STATE
+      // HEAD, EYES & REACTIONS
       // =========================================================
       const gazeYaw = sp.lookX * 0.18;
       const gazePitch = sp.lookY * 0.10;
@@ -1080,49 +1022,41 @@ export default function KanShanStage3D({
       let targetHeadRoll = Math.sin(t * 0.75) * 0.045;
 
       if (rec) {
-        // 聆听表情：专注前倾竖耳，头微歪倾听
         targetBodyYaw = 0.12;
         targetHeadYaw = gazeYaw * 0.4;
         targetHeadPitch = -0.10;
         targetHeadRoll = 0.15;
-      } else if (rollState.active) {
-        targetHeadYaw = 0.10;
-        targetHeadPitch = 0.18;
+      } else if (isAmbientSnowWindow) {
+        targetHeadYaw = 0.08;
+        targetHeadPitch = 0.16;
         targetHeadRoll = 0;
       } else if (rxn.id === "crown_nuzzle") {
-        // 头顶反应 1：闭眼蹭手
         targetHeadYaw = Math.sin(rxn.elapsed * 12) * 0.22;
         targetHeadPitch = -0.12;
         targetHeadRoll = Math.sin(rxn.elapsed * 6) * 0.18;
-      } else if (rxn.id === "crown_nod") {
-        // 头顶反应 2：开心点头
+      } else if (rxn.id === "crown_nod" || rxn.id === "publish_celebrate") {
         targetHeadPitch = Math.sin(rxn.elapsed * 16) * 0.24;
-        targetHeadYaw = 0.08;
+        targetHeadYaw = Math.sin(rxn.elapsed * 8) * 0.18;
       } else if (rxn.id === "cheek_tilt_squint") {
-        // 脸颊反应 1：歪头眯眼
         targetHeadRoll = 0.36;
         targetHeadYaw = -0.14;
       } else if (rxn.id === "cheek_puff_shy") {
-        // 脸颊反应 2：鼓脸后缩
         targetCharZ = 0.10;
         targetHeadPitch = 0.15;
         targetHeadYaw = 0.22;
       } else if (rxn.id === "body_fluff_shake") {
-        // 身体反应 1：抖毛
         bodySwayX = Math.sin(rxn.elapsed * 36) * 0.055;
         targetBodyYaw = 0.24 + Math.sin(rxn.elapsed * 32) * 0.22;
         targetHeadRoll = Math.sin(rxn.elapsed * 32) * 0.16;
       } else if (rxn.id === "feeding_happy") {
-        // 喂食银鳕鱼：低头欢快咀嚼 + 开心摇尾
         targetHeadPitch = Math.abs(Math.sin(rxn.elapsed * 14)) * 0.20 - 0.06;
         targetHeadYaw = 0.16;
       } else if (isStretching) {
-        // 普通待机：伸懒腰
         targetHeadPitch = -0.18;
         targetHeadRoll = 0.06;
       }
 
-      if (rollState.active) {
+      if (isAmbientSnowWindow) {
         rotYRef.current = targetBodyYaw;
       } else if (!dragging && sp.userRotatedTimer <= 0) {
         const diff =
@@ -1143,7 +1077,7 @@ export default function KanShanStage3D({
       headQuat.setFromEuler(headEuler);
       headBone.quaternion.copy(headQuat);
 
-      // Neck Soft-Skin Deformation
+      // Soft-Skin Neck Deformation
       const pArr = posAttr.array as Float32Array;
       const nArr = normAttr.array as Float32Array;
       const vCount = posAttr.count;
@@ -1211,14 +1145,16 @@ export default function KanShanStage3D({
       posAttr.needsUpdate = true;
       normAttr.needsUpdate = true;
 
-      // Eyes Expression
+      // Eyes
       const showHappyArcs =
         hunting ||
         isStretching ||
+        (isAmbientSnowWindow && cycle - 7.5 >= 6.4) ||
         rxn.id === "crown_nuzzle" ||
         rxn.id === "crown_nod" ||
         rxn.id === "body_happy_hop" ||
-        rxn.id === "feeding_happy";
+        rxn.id === "feeding_happy" ||
+        rxn.id === "publish_celebrate";
 
       happyEyesGroup.visible = showHappyArcs;
       beadEyesGroup.visible = !showHappyArcs;
@@ -1242,7 +1178,6 @@ export default function KanShanStage3D({
         }
       }
 
-      // Nose Wrinkle / Listening Scale
       let noseScale = 1.0 + Math.max(0, Math.sin(t * 3.0)) * 0.016;
       if (rec) {
         noseScale = 0.94 + Math.sin(t * 10) * 0.04;
@@ -1255,59 +1190,56 @@ export default function KanShanStage3D({
         0.136 * S * noseScale
       );
 
-      // Arms & Legs Choreography
+      // Limbs
       const breatheSwing = Math.sin(t * 2.2);
 
-      if (rollState.active) {
-        // 外展环抱推雪球：肩膀外张绕过圆润梨形肚皮，前臂内收轻触球面，踝部反向补偿让靴底始终水平贴地
+      if (isAmbientSnowWindow) {
         leftArm.shoulder.rotation.set(
-          rollArmShX + rollPushBob,
-          -rollArmShY,
-          -rollArmShZ
+          ambArmShX + ambPushBob,
+          -ambArmShY,
+          -ambArmShZ
         );
-        leftArm.elbow.rotation.set(rollArmElX, 0, rollArmElZ);
-        leftArm.wrist.rotation.set(0.24, 0, 0.08);
+        leftArm.elbow.rotation.set(ambArmElX, 0, ambArmElZ);
+        leftArm.wrist.rotation.set(0.22, 0, 0.08);
 
         rightArm.shoulder.rotation.set(
-          rollArmShX - rollPushBob,
-          rollArmShY,
-          rollArmShZ
+          ambArmShX - ambPushBob,
+          ambArmShY,
+          ambArmShZ
         );
-        rightArm.elbow.rotation.set(rollArmElX, 0, -rollArmElZ);
-        rightArm.wrist.rotation.set(0.24, 0, -0.08);
+        rightArm.elbow.rotation.set(ambArmElX, 0, -ambArmElZ);
+        rightArm.wrist.rotation.set(0.22, 0, -0.08);
 
-        leftLeg.hip.rotation.x = rollHipL;
-        leftLeg.knee.rotation.x = rollKneeL;
-        leftLeg.ankle.rotation.x = -(rigPitch + rollHipL + rollKneeL);
+        leftLeg.hip.rotation.x = ambHipL;
+        leftLeg.knee.rotation.x = ambKneeL;
+        leftLeg.ankle.rotation.x = -(rigPitch + ambHipL + ambKneeL);
 
-        rightLeg.hip.rotation.x = rollHipR;
-        rightLeg.knee.rotation.x = rollKneeR;
-        rightLeg.ankle.rotation.x = -(rigPitch + rollHipR + rollKneeR);
+        rightLeg.hip.rotation.x = ambHipR;
+        rightLeg.knee.rotation.x = ambKneeR;
+        rightLeg.ankle.rotation.x = -(rigPitch + ambHipR + ambKneeR);
       } else if (rxn.id === "feeding_happy") {
-        // 右手捧起银鳕鱼送到嘴边开心吃鱼
         leftArm.shoulder.rotation.set(-0.25, 0, -0.55 + Math.sin(t * 12) * 0.15);
         leftArm.elbow.rotation.set(-0.4, 0, 0);
-        leftArm.wrist.rotation.set(0, 0, 0);
-
         rightArm.shoulder.rotation.set(-1.18, -0.35, 0.15);
         rightArm.elbow.rotation.set(-0.92 + Math.sin(rxn.elapsed * 14) * 0.12, 0, 0);
-        rightArm.wrist.rotation.set(0.2, 0, -0.2);
-      } else if (hunting || rxn.id === "body_happy_hop") {
+      } else if (
+        hunting ||
+        rxn.id === "body_happy_hop" ||
+        rxn.id === "publish_celebrate"
+      ) {
         const rWave = Math.sin(t * 14);
-        leftArm.shoulder.rotation.set(-0.35, 0, -1.45 + rWave * 0.2);
+        leftArm.shoulder.rotation.set(-0.35, 0, -1.55 + rWave * 0.25);
         leftArm.elbow.rotation.set(-0.4, 0, -0.2);
-        rightArm.shoulder.rotation.set(-0.35, 0, 1.45 - rWave * 0.2);
+        rightArm.shoulder.rotation.set(-0.35, 0, 1.55 - rWave * 0.25);
         rightArm.elbow.rotation.set(-0.4, 0, 0.2);
       } else if (isStretching) {
-        // 普通待机伸懒腰：双臂高举舒展
-        const st = Math.sin(((idleCycle - 7.2) / 2.2) * Math.PI);
+        const st = Math.sin(((cycle - 21.0) / 2.2) * Math.PI);
         leftArm.shoulder.rotation.set(-0.25 * st, 0, -0.21 - st * 1.85);
         leftArm.elbow.rotation.set(-0.26 * (1 - st), 0, 0);
         rightArm.shoulder.rotation.set(-0.25 * st, 0, 0.21 + st * 1.85);
         rightArm.elbow.rotation.set(-0.26 * (1 - st), 0, 0);
         bodyOffsetY = st * 0.04;
       } else {
-        // 自然放松呼吸待机姿态
         leftArm.shoulder.rotation.x += (-0.06 + breatheSwing * 0.04 - leftArm.shoulder.rotation.x) * 0.15;
         leftArm.shoulder.rotation.y += (0 - leftArm.shoulder.rotation.y) * 0.15;
         leftArm.shoulder.rotation.z += (-0.21 - breatheSwing * 0.025 - leftArm.shoulder.rotation.z) * 0.15;
@@ -1339,6 +1271,7 @@ export default function KanShanStage3D({
       const tailFast =
         hunting ||
         rxn.id === "feeding_happy" ||
+        rxn.id === "publish_celebrate" ||
         rxn.id === "crown_nuzzle" ||
         rxn.id === "crown_nod" ||
         rxn.id === "body_fluff_shake";
@@ -1355,8 +1288,7 @@ export default function KanShanStage3D({
       kanshanRig.rotation.z = bodySwayX * 0.85;
       kanshanRig.rotation.x = rigPitch;
 
-      if (rollState.active) {
-        // 推球期间直接同步精确无滞后轨迹，彻底杜绝指数平滑滞后导致的身体撞球穿模
+      if (isAmbientSnowWindow) {
         charRoot.position.x = targetCharX;
         charRoot.position.z = targetCharZ;
         charRoot.rotation.y = targetBodyYaw;
@@ -1396,75 +1328,18 @@ export default function KanShanStage3D({
     <div className="relative w-full h-full select-none">
       <div ref={mountRef} className="w-full h-full" />
 
-      {/* 鼻子热区常驻轻提示与录音中计时浮标（滚雪球期间自动隐藏，窄屏不与右侧喂食胶囊重叠） */}
-      {!isRollingSnowball && (
+      {(isRecordingNose || isPressingNose) && (
         <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-[31%] z-20">
           {isRecordingNose ? (
             <div className="px-3 py-1 rounded-full bg-[#2563eb]/92 text-white text-[11.5px] font-bold shadow-md flex items-center gap-1.5 whitespace-nowrap">
               <span className="w-2 h-2 rounded-full bg-[#fca5a5] animate-ping" />
               <span>聆听中 {recordingSec}s · 松开结束</span>
             </div>
-          ) : isPressingNose ? (
+          ) : (
             <div className="px-2.5 py-1 rounded-full bg-[#3b82f6]/90 text-white text-[11px] font-bold shadow-xs whitespace-nowrap">
               继续按住开始录音…
             </div>
-          ) : (
-            <div className="px-2.5 py-0.5 rounded-full bg-white/82 backdrop-blur-xs border border-white text-[#6e4720] text-[10.5px] font-semibold shadow-2xs whitespace-nowrap">
-              鼻头：按住说话，松开结束
-            </div>
           )}
-        </div>
-      )}
-
-      {/* 问题雪球状态浮标（第四节：整理未完成显示「正在整理」，整理成功且停稳后显示「查看问题」） */}
-      {activeSnowball && !isRollingSnowball && (
-        <div className="absolute left-[18%] sm:left-[26%] bottom-[25%] z-20 flex flex-col items-center">
-          {activeSnowball.status === "pending_organize" ||
-          activeSnowball.status === "organizing" ? (
-            <div className="px-3 py-1.5 rounded-full bg-white/94 border border-[#dbeafe] shadow-md text-[12px] font-bold text-[#3b7dd8] flex items-center gap-1.5 whitespace-nowrap">
-              <span className="w-2 h-2 rounded-full bg-[#60a5fa] animate-pulse" />
-              <span>正在整理…</span>
-            </div>
-          ) : activeSnowball.status === "pending_review" ||
-            activeSnowball.status === "publish_failed" ? (
-            <button
-              onClick={onTapSnowballAction}
-              className="px-3.5 py-1.5 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white text-[12.5px] font-bold shadow-[0_4px_14px_rgba(37,99,235,0.35)] cursor-pointer active:scale-95 transition whitespace-nowrap"
-            >
-              查看问题 ›
-            </button>
-          ) : activeSnowball.status === "publishing" ? (
-            <div className="px-3 py-1.5 rounded-full bg-[#eff6ff] text-[#2563eb] text-[12px] font-bold shadow-xs whitespace-nowrap">
-              发布中…
-            </div>
-          ) : activeSnowball.status === "organize_failed" ? (
-            <button
-              onClick={onTapSnowballAction}
-              className="px-3 py-1.5 rounded-full bg-[#fef2f2] border border-[#fecaca] text-[#dc2626] text-[12px] font-bold shadow-sm cursor-pointer whitespace-nowrap"
-            >
-              整理失败 · 点击重试
-            </button>
-          ) : activeSnowball.status === "insufficient_material" ? (
-            <button
-              onClick={onTapSnowballAction}
-              className="px-3 py-1.5 rounded-full bg-[#fffbeb] border border-[#fde68a] text-[#b45309] text-[11.5px] font-bold shadow-sm cursor-pointer whitespace-nowrap"
-            >
-              素材不足 · 再说几句
-            </button>
-          ) : (
-            <button
-              onClick={onTapSnowballAction}
-              className="px-3 py-1 rounded-full bg-white/90 text-[#15803d] text-[11.5px] font-bold shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              已发布 ✓
-            </button>
-          )}
-        </div>
-      )}
-
-      {isRollingSnowball && (
-        <div className="pointer-events-none absolute left-1/2 bottom-[15.5%] -translate-x-1/2 z-20 px-3.5 py-1 rounded-full bg-white/92 text-[#3b7dd8] text-[12px] font-bold shadow-sm whitespace-nowrap">
-          正在滚雪球并整理问题…
         </div>
       )}
     </div>

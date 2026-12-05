@@ -10,24 +10,15 @@ export type PetMood =
 export type TouchZone = "crown" | "cheek" | "body" | "nose";
 
 export type TouchReactionId =
-  | "crown_nuzzle" // 头顶：闭眼蹭手
-  | "crown_nod" // 头顶：开心点头
-  | "cheek_tilt_squint" // 脸颊：歪头眯眼
-  | "cheek_puff_shy" // 脸颊：鼓脸后缩
-  | "body_fluff_shake" // 身体：抖毛
-  | "body_happy_hop" // 身体：小跳
-  | "nose_wrinkle_blink" // 鼻子轻点：皱鼻眨眼 + 提示按住说话
-  | "feeding_happy"; // 喂食：吃银鳕鱼开心反馈
-
-export type QuestionSnowballStatus =
-  | "pending_organize" // 待整理
-  | "organizing" // 整理中
-  | "organize_failed" // 整理失败（保留记录可重试）
-  | "insufficient_material" // 素材不足（提示再说几句）
-  | "pending_review" // 待审核（雪球旁显示「查看问题」）
-  | "publishing" // 发布中（锁住按钮）
-  | "publish_failed" // 发布失败（回到可重试状态，保留草稿，库存不变）
-  | "published"; // 已发布
+  | "crown_nuzzle"
+  | "crown_nod"
+  | "cheek_tilt_squint"
+  | "cheek_puff_shy"
+  | "body_fluff_shake"
+  | "body_happy_hop"
+  | "nose_wrinkle_blink"
+  | "feeding_happy"
+  | "publish_celebrate";
 
 export type SnowballCreationMode = "ask" | "answer" | "post";
 export type PostSubFormat = "article" | "pin";
@@ -58,15 +49,15 @@ export interface AccessoryItem {
 }
 
 export interface PetState {
-  name: string; // 独立宠物名字段（默认「刘看山」）
+  name: string;
   mood: PetMood;
   energy: number;
   hasDarkCircles: boolean;
-  exp: number; // 累计 XP
+  exp: number;
   level: number;
-  touchXpDate: string; // 北京时间 YYYY-MM-DD
-  dailyTouchXp: number; // 当日已获得触摸 XP（上限 20）
-  codfishCount: number; // 银鳕鱼当前库存（新会话初始为 0）
+  touchXpDate: string;
+  dailyTouchXp: number;
+  codfishCount: number;
   snowballProgress: number;
   unlockedItems: string[];
   equippedItems: string[];
@@ -112,7 +103,6 @@ export interface ChatMessage {
   audioUrl?: string;
   durationSec?: number;
   voiceRecordId?: string;
-  isSimulatedTranscript?: boolean;
   createdAt: string;
 }
 
@@ -128,55 +118,82 @@ export interface ChatSession {
 }
 
 export interface DollVoiceRecord {
-  id: string; // 录音记录唯一 ID
-  snowballId: string; // 一条记录对应一个唯一雪球 ID（重试复用）
+  id: string;
   transcript: string;
   durationSec: number;
   audioUrl?: string;
-  entrySource: "nose" | "burrow";
-  isSimulatedTranscript?: boolean; // 独立标识是否为演示用模拟转写
+  entrySource?: "nose" | "burrow";
   sourceLabel: string;
   createdAt: string;
   linkedSessionId?: string;
   allowForCreation: boolean;
 }
 
-export interface QuestionSnowball {
-  id: string; // 雪球唯一 ID（奖励发放依此 ID 去重）
-  recordId: string; // 关联的已保存有效录音记录 ID
-  status: QuestionSnowballStatus;
-  rollAnimPlayed: boolean; // 滚雪球动画播放状态（与 AI 整理结果分别跟踪）
-  questionTitle: string; // 可发布的问句标题
-  questionDetail: string; // 可选补充说明
-  rawQuestionDetail: string; // 未脱敏补充说明
-  redactedTerms: string[];
-  desensitized: boolean;
-  aiMode: "https_llm" | "local_faithful" | "demo_simulated"; // 独立标识整理来源
-  publishMode?: "zhihu_api" | "demo_simulated"; // 独立标识发布模式
-  publishedId?: string; // 发布回执 ID
-  rewardClaimed: boolean; // 是否已兑换过银鳕鱼
-  errorMessage?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CodfishLedgerEntry {
+/**
+ * 用户历史旧想法条目（来自之前的语音倾诉或与刘看山的冒泡/树洞对话，由 AI 预先整理好结构）
+ */
+export interface MemoryIdeaItem {
   id: string;
-  opId: string; // 雪球 ID（发奖）或喂食操作 ID（扣减）
-  type: "publish_reward" | "feed_consume";
-  delta: number; // +1 或 -1
-  balanceAfter: number;
-  snowballId?: string;
-  note: string;
+  sourceType: "voice" | "dialogue";
+  sourceLabel: string; // 例如：「昨晚 23:42 的玩偶鼻头语音」或「树洞冒泡对话：第一份实习怎么选」
   createdAt: string;
+  originalText: string; // 原文快照（可直接在面板展开回看，也可跳转对应树洞会话）
+  linkedSessionId?: string;
+  linkedVoiceId?: string;
+  // AI 预先整理好的想法卡片内容
+  organizedTitle: string;
+  organizedSummary: string;
+  organizedPoints: string[];
+  matchedQuestionId: string;
+  draftContent: string; // 脱敏后的预填回答草稿
+  rawDraftContent: string; // 未脱敏草稿
+  redactedTerms: string[];
 }
 
-export interface QaSimulationFlags {
-  failNextTranscribe?: boolean;
-  failNextOrganize?: boolean;
-  failNextPublish?: boolean;
+/**
+ * 左下角按时间节奏生长出来的待处理小雪球（最多堆 3 颗）
+ * - 点「先放着」：雪球继续留在左下角
+ * - 点「不用了」：雪球消失，但关联的 memoryId 不进已发列表，后续还会被重新随机捞出
+ * - 点「去发帖」并确认发布成功：雪球消失 + 拿经验值 + 宠物开心
+ */
+export interface CornerSnowball {
+  id: string;
+  memoryId: string;
+  spawnedAt: string;
+  isUnread: boolean;
+  editedDraft?: string;
+  anonymous?: boolean; // 默认 true（默认匿名）
+  desensitized?: boolean; // 默认 true
 }
 
+export interface HoardedItem {
+  id: string;
+  itemName: string;
+  emoji: string;
+  postTitle: string;
+  author: string;
+  upvotes: string;
+  excerpt: string;
+  reason: string;
+  zhihuUrl: string;
+  unlockedByWhisper?: boolean;
+}
+
+export interface PublishedAnswer {
+  id: string;
+  memoryId?: string;
+  questionId: string;
+  questionTitle: string;
+  content: string;
+  isAnonymous: boolean;
+  desensitized: boolean;
+  redactedTerms: string[];
+  createdAt: string;
+  upvotes: number;
+  warmComments: { author: string; avatar: string; text: string; time: string }[];
+}
+
+// 兼容旧类型导出
 export interface SnowballDraftBundle {
   sourceLabel: string;
   sourceSessionId?: string;
@@ -195,50 +212,6 @@ export interface SnowballDraftBundle {
   pinBodyRaw: string;
 }
 
-export interface SavedSnowballDraft {
-  id: string;
-  snowballId?: string;
-  mode: SnowballCreationMode;
-  postFormat: PostSubFormat;
-  title: string;
-  content: string;
-  questionId?: string;
-  desensitized: boolean;
-  anonymousRequested: boolean;
-  sourceSessionId?: string;
-  updatedAt: string;
-}
-
-export interface HoardedItem {
-  id: string;
-  itemName: string;
-  emoji: string;
-  postTitle: string;
-  author: string;
-  upvotes: string;
-  excerpt: string;
-  reason: string;
-  zhihuUrl: string;
-  unlockedByWhisper?: boolean;
-}
-
-export interface PublishedAnswer {
-  id: string;
-  snowballId?: string;
-  publishedId?: string;
-  publishMode?: "zhihu_api" | "demo_simulated";
-  creationType?: SnowballCreationMode;
-  questionId: string;
-  questionTitle: string;
-  content: string;
-  desensitized: boolean;
-  anonymousNote?: string;
-  redactedTerms: string[];
-  createdAt: string;
-  upvotes: number;
-  warmComments: { author: string; avatar: string; text: string; time: string }[];
-}
-
 export interface KnowShanStore {
   schemaVersion?: number;
   persona: PersonaProfile;
@@ -250,13 +223,10 @@ export interface KnowShanStore {
   chatSessions: ChatSession[];
   activeSessionId: string;
   dollVoiceRecords: DollVoiceRecord[];
-  snowballs: QuestionSnowball[];
-  activeSnowballId?: string;
-  codfishLedger: CodfishLedgerEntry[];
-  rewardedSnowballIds: string[];
-  consumedFeedOpIds: string[];
-  qaFlags?: QaSimulationFlags;
-  savedDrafts: SavedSnowballDraft[];
+  // 旧想法记忆池 + 左下角定时生长的雪球队列（最多 3 颗）
+  memoryPool: MemoryIdeaItem[];
+  cornerSnowballs: CornerSnowball[];
+  publishedMemoryIds: string[];
   hoardedItems: HoardedItem[];
   publishedAnswers: PublishedAnswer[];
 }

@@ -3,6 +3,7 @@ import { QUESTION_POOL } from "@/lib/seed";
 import {
   ChatMessage,
   KnowShanStore,
+  MemoryIdeaItem,
   PersonaProfile,
   SnowballDraftBundle,
   WhisperEntry,
@@ -25,7 +26,7 @@ async function callOptionalLLM(systemPrompt: string, userPrompt: string): Promis
       },
       body: JSON.stringify({
         model,
-        temperature: 0.35,
+        temperature: 0.5,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -66,215 +67,79 @@ export function redactPrivateTerms(input: string): {
     }
   }
 
+  if (redactedTerms.length === 0) {
+    redactedTerms.push("已检查：未包含学校与真实姓名");
+  }
+
   return { cleaned, redactedTerms };
 }
 
 export function autoTitleFromText(text: string, petName?: string): string {
   const clean = text.replace(/[，。！？、…\s]+/g, " ").trim();
-  if (clean.length >= 2) {
-    return clean.slice(0, 12);
-  }
+  if (clean.length >= 2) return clean.slice(0, 12);
   return withPetName("和刘看山的新对话", petName);
 }
 
 /**
- * 严格遵循交付文档第四节 & 第八节：
- * 读取本次已确认保存的语音转写文本，提炼出 1 个可发布的问句标题 + 可选补充说明。
- * 原则：只提炼原话中已有的经历、疑问与观点，绝不补造人名、事实、动机或结果；内容不足时返回 insufficient_material。
+ * 将用户新录入的语音或冒泡对话预先整理为结构化「想法卡片」（含标题、摘要、要点、匹配知乎问题与回答草稿），
+ * 存入旧想法池供左下角定时生长雪球随机捞取。
  */
-export interface ExtractedQuestionResult {
-  ok: boolean;
-  insufficient?: boolean;
-  questionTitle: string;
-  questionDetail: string;
-  rawQuestionDetail: string;
-  redactedTerms: string[];
-  aiMode: "https_llm" | "local_faithful";
-  errorMessage?: string;
-}
-
-function normalizeQuestionMark(q: string): string {
-  const trimmed = q.replace(/[。！!.,，；;、\s]+$/g, "").trim();
-  if (!trimmed) return "";
-  return /[？?]$/.test(trimmed) ? trimmed.replace(/\?$/, "？") : `${trimmed}？`;
-}
-
-export async function extractQuestionFromTranscript(
-  rawTranscript: string
-): Promise<ExtractedQuestionResult> {
-  const text = rawTranscript.trim();
-
-  // 去除标点、空白及纯语气词后检查有效信息量
-  const meaningful = text.replace(
-    /[，。！？、；：“”‘’"'（）()【】…~\s嗯啊呃哦噢哈呀啦呢吧喂哎嘿唔.,!?;:]+/g,
-    ""
-  );
-
-  if (meaningful.length < DEMO_CONFIG.MIN_MEANINGFUL_CHARS_FOR_QUESTION) {
-    return {
-      ok: false,
-      insufficient: true,
-      questionTitle: "",
-      questionDetail: "",
-      rawQuestionDetail: text,
-      redactedTerms: [],
-      aiMode: "local_faithful",
-      errorMessage: "录音内容还比较简短，暂时提炼不出完整问题，再多说几句具体经历或疑问吧。",
-    };
-  }
-
+export function buildMemoryIdeaFromUserInput(params: {
+  rawText: string;
+  sourceType: "voice" | "dialogue";
+  sourceLabel: string;
+  createdAt: string;
+  linkedSessionId?: string;
+  linkedVoiceId?: string;
+}): MemoryIdeaItem {
+  const text = params.rawText.trim();
   const { cleaned, redactedTerms } = redactPrivateTerms(text);
 
-  // 1. 若配置了外部 HTTPS 整理服务（适配 GitHub Pages 静态部署，密钥仅存外部服务端）
-  if (DEMO_CONFIG.EXTERNAL_ORGANIZE_API_URL) {
-    try {
-      const resp = await fetch(DEMO_CONFIG.EXTERNAL_ORGANIZE_API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transcript: cleaned }),
-        signal: AbortSignal.timeout(9000),
-      });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status}`);
-      }
-      const data = await resp.json();
-      if (data?.status === "insufficient_material") {
-        return {
-          ok: false,
-          insufficient: true,
-          questionTitle: "",
-          questionDetail: "",
-          rawQuestionDetail: text,
-          redactedTerms,
-          aiMode: "https_llm",
-          errorMessage: data.message || "素材不足，请再补充几句具体情况。",
-        };
-      }
-      if (data?.questionTitle) {
-        return {
-          ok: true,
-          questionTitle: normalizeQuestionMark(String(data.questionTitle)),
-          questionDetail: String(data.questionDetail ?? cleaned).trim(),
-          rawQuestionDetail: text,
-          redactedTerms,
-          aiMode: "https_llm",
-        };
-      }
-    } catch {
-      return {
-        ok: false,
-        questionTitle: "",
-        questionDetail: "",
-        rawQuestionDetail: text,
-        redactedTerms,
-        aiMode: "https_llm",
-        errorMessage: "连接远程问题整理服务失败，记录已保留，请点击重试。",
-      };
-    }
-  }
+  const ranked = [...QUESTION_POOL].sort((a, b) => {
+    const hitsA = a.keywords.filter((kw) => text.toLowerCase().includes(kw.toLowerCase())).length;
+    const hitsB = b.keywords.filter((kw) => text.toLowerCase().includes(kw.toLowerCase())).length;
+    return hitsB - hitsA || b.matchScore - a.matchScore;
+  });
+  const matchedQ = ranked[0] || QUESTION_POOL[0];
 
-  // 2. 若在服务端环境且配置了 LLM_API_KEY，调用真实大模型严格忠实提炼
-  const llmJson = await callOptionalLLM(
-    `你是知乎问题整理助手。请仅根据用户提供的语音转写原话，提炼出一个可发布的知乎问句标题（questionTitle，以中文问号结尾）和可选补充说明（questionDetail）。
-严格约束：
-1. 只能使用原话里已经提到的经历、疑问与观点，严禁补造原话未出现的人名、学校、身份、数字、动机或结果！
-2. 如果原话内容过少、语义不明，无法构成有效提问，请返回 {"status":"insufficient_material"}。
-3. 正常返回严格 JSON：{"status":"ok","questionTitle":"...？","questionDetail":"..."}`,
-    cleaned
-  );
-
-  if (llmJson) {
-    try {
-      const match = llmJson.match(/\{[\s\S]*\}/);
-      if (match) {
-        const parsed = JSON.parse(match[0]);
-        if (parsed.status === "insufficient_material") {
-          return {
-            ok: false,
-            insufficient: true,
-            questionTitle: "",
-            questionDetail: "",
-            rawQuestionDetail: text,
-            redactedTerms,
-            aiMode: "https_llm",
-            errorMessage: "这段话里的信息还不够具体，再多说两句背景或想问的点吧。",
-          };
-        }
-        if (parsed.questionTitle) {
-          return {
-            ok: true,
-            questionTitle: normalizeQuestionMark(String(parsed.questionTitle)),
-            questionDetail: String(parsed.questionDetail ?? cleaned).trim(),
-            rawQuestionDetail: text,
-            redactedTerms,
-            aiMode: "https_llm",
-          };
-        }
-      }
-    } catch {
-      // Fall through cleanly to deterministic faithful local extraction
-    }
-  }
-
-  // 3. 本地原话忠实提炼引擎（100% 源自用户原话分句，零编造事实，不同录音必定生成不同问题）
   const clauses = cleaned
-    .split(/[，。！？?!；;\n]+/)
-    .map((c) => c.trim())
-    .filter((c) => c.length >= 2);
+    .split(/[，。！？；;\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
 
-  const rawClauses = text
-    .split(/[，。！？?!；;\n]+/)
-    .map((c) => c.trim())
-    .filter((c) => c.length >= 2);
+  const head = clauses[0] || cleaned.slice(0, 20);
+  const organizedTitle =
+    head.length > 22 ? `关于「${head.slice(0, 20)}…」的一点真实体会` : `记一次真实经历：${head}`;
 
-  const interrogativePattern =
-    /怎么|如何|为什么|为何|要不要|该不该|选哪个|选什么|还是|好不好|能不能|是不是|算不算|怎么办|有什么办法|有哪些|吗$|呢$/;
+  const organizedSummary =
+    cleaned.length > 66 ? `${cleaned.slice(0, 64)}……` : cleaned;
 
-  const qIdx = clauses.findIndex((c) => interrogativePattern.test(c));
+  const organizedPoints =
+    clauses.length >= 2
+      ? clauses.slice(0, 3).map((c) => (c.length > 32 ? `${c.slice(0, 31)}…` : c))
+      : [
+          `真实切片：${cleaned.slice(0, 30)}`,
+          "把当时的真实心境留下来，也许刚好能安慰到遇到同样问题的人",
+        ];
 
-  let title = "";
-  if (qIdx >= 0) {
-    const qClause = clauses[qIdx]
-      .replace(/^(不知道|想问一下|想问问大家|想请教一下|我就想问|好奇)\s*/, "")
-      .trim();
-    const prevContext = qIdx > 0 ? clauses[qIdx - 1] : "";
-    const needsPrev =
-      prevContext && (qClause.length < 16 || /^(还是|或者|要么|不然|那我|到底)/.test(qClause));
-    if (needsPrev) {
-      title = normalizeQuestionMark(`${prevContext.slice(0, 22)}，${qClause}`.slice(0, 44));
-    } else {
-      title = normalizeQuestionMark(qClause.slice(0, 42));
-    }
-  } else {
-    const first = (clauses[0] || cleaned).replace(/^(今天|刚刚|刚才|最近|昨晚|我)\s*/, "").trim();
-    const second = clauses[1] || "";
-    const core =
-      first.length < 11 && second ? `${first}，${second}`.slice(0, 28) : first.slice(0, 28);
-
-    if (/纠结|犹豫|两难|选择/.test(cleaned)) {
-      title = normalizeQuestionMark(`遇到「${core}」的选择时，该如何权衡`);
-    } else if (/紧张|忘词|搞砸|失误|卡壳|焦虑|失眠|睡不着|压力|难受|委屈|累/.test(cleaned)) {
-      title = normalizeQuestionMark(`经历「${core}」的情况时，该如何调整与应对`);
-    } else {
-      title = normalizeQuestionMark(`遇到「${core}」这样的情况，大家一般怎么看`);
-    }
-  }
-
-  // 补充说明严格采用用户原话内容整理，绝不添加任何原文不存在的事实或建议
-  const buildFaithfulDetail = (srcClauses: string[], fullText: string): string => {
-    if (srcClauses.length <= 1 && fullText.length <= 26) {
-      return fullText;
-    }
-    return srcClauses.join("，") + "。";
-  };
+  const buildDraft = (body: string) =>
+    `刚好自己前阵子也有过特别相似的经历，来留一段真实的记录：\n\n${body}\n\n回头看那会儿的情绪和纠结都很真实，不用苛求自己当场做到一百分。把这段小体会记在这里，希望能给刷到这个问题的朋友一点参考。`;
 
   return {
-    ok: true,
-    questionTitle: title,
-    questionDetail: buildFaithfulDetail(clauses, cleaned),
-    rawQuestionDetail: buildFaithfulDetail(rawClauses, text),
+    id: `mem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    sourceType: params.sourceType,
+    sourceLabel: params.sourceLabel,
+    createdAt: params.createdAt,
+    originalText: text,
+    linkedSessionId: params.linkedSessionId,
+    linkedVoiceId: params.linkedVoiceId,
+    organizedTitle,
+    organizedSummary,
+    organizedPoints,
+    matchedQuestionId: matchedQ.id,
+    draftContent: buildDraft(cleaned),
+    rawDraftContent: buildDraft(text),
     redactedTerms,
-    aiMode: "local_faithful",
   };
 }
 
@@ -293,11 +158,7 @@ export async function analyzeWhisperText(
     .slice(0, 2)
     .map((x) => x.q.id);
 
-  const extracted = await extractQuestionFromTranscript(text);
-  const bubbleQuestion = extracted.ok
-    ? extracted.questionTitle
-    : "想再按住我的黑鼻子多说两句刚才那件事吗？";
-
+  const primaryQ = QUESTION_POOL.find((q) => q.id === matched[0]) || QUESTION_POOL[0];
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
@@ -307,12 +168,12 @@ export async function analyzeWhisperText(
     createdAt: `${hh}:${mm}`,
     source,
     rawText: text,
-    emotionTag: "亲口记录",
+    emotionTag: "悄悄话",
     emotionColor: "#38bdf8",
-    structuredSummary: withPetName("刘看山已经把这段原话收进树洞里啦。", petName),
-    corePainPoint: "只保留你亲口述说的真实细节，不编造未发生事实。",
-    hiddenValue: "确认保存语音后，刘看山会在空闲时帮你滚出问题雪球。",
-    bubbleQuestion,
+    structuredSummary: withPetName("刘看山把这段悄悄话收进树洞记忆池啦。", petName),
+    corePainPoint: "",
+    hiddenValue: "",
+    bubbleQuestion: primaryQ.bubblePrompt || primaryQ.title,
     matchedQuestionIds: matched.length ? matched : ["q-pre-nervous"],
   };
 }
@@ -327,13 +188,13 @@ export async function generateBurrowChatReply(
 
   if (/只想聊聊|不想发|别发|不发帖|随便聊聊|陪我/i.test(text)) {
     return withPetName(
-      "嗯嗯，咱们哪儿都不发，这儿就只有我和你！你尽管放开念叨，刘看山把耳朵竖得好好的陪着你～",
+      "嗯嗯，咱们哪儿都不发，这儿就只有我和你！你尽管放开念叨，刘看山把小耳朵竖得好好的陪着你～",
       petName
     );
   }
 
   const llmReply = await callOptionalLLM(
-    `你是主人的北极狐伙伴「${petName}」（性格波长：${persona.mbti}，${persona.mirrorTrait}）。请用自然、温暖、简短的口吻回应（55字以内），不要说教，不要分点列举。`,
+    `你是主人的北极狐伙伴「${petName}」（性格波长：${persona.mbti}，${persona.mirrorTrait}）。请用自然、亲切、简短的口吻回应（55字以内），不要说教，不要分点列举，也不要催促发帖。`,
     `${history
       .slice(-6)
       .map((m) => `${m.role === "user" ? "主人" : petName}：${m.content}`)
@@ -344,24 +205,24 @@ export async function generateBurrowChatReply(
 
   if (/pre|汇报|演讲|上台|忘词|发抖/i.test(text)) {
     return withPetName(
-      `太懂那种被大家盯着突然紧张断片的感觉了……${petName}在这儿陪你喘口气，要是想把这件事整理成问题问问大家，随时按住说话录一段保存就好～`,
+      "太懂那种被几十双眼睛盯着突然脑子断电的感觉了……不过你看，就算当时声音发抖，你也撑下来啦！现在回想起来有没有松一口气？",
       petName
     );
   }
   if (/实习|薪资|工资|补贴|offer|工作/i.test(text)) {
     return withPetName(
-      `一边是喜欢的方向，一边是现实补贴，换谁都会纠结。想不想按住说话录下来，让${petName}帮你滚个问题雪球听听过来人怎么选？`,
+      "一边是真正喜欢想攒作品的方向，一边是实打实的补贴，换谁都会纠结好久。如果先抛开别人的眼光，你心里更偏向哪一边呀？",
       petName
     );
   }
   if (/熬夜|睡不着|失眠|累|凌晨/i.test(text)) {
     return withPetName(
-      `忙了一整天总算能松口气啦，不用逼自己马上睡着，${petName}蹲在地毯上安静陪你待一会儿。`,
+      "白天一直绷着弦装大人辛苦啦，不用硬逼自己马上睡着，刘看山在地毯上安静玩会儿雪陪着你。",
       petName
     );
   }
   return withPetName(
-    `${petName}都听进去啦！把念头说出来心里就会轻快不少，还想接着跟我唠两句吗？`,
+    "刘看山都听进去啦！把乱糟糟的念头说出来，心里就已经轻快一大半了，还想接着跟我唠两句吗？",
     petName
   );
 }
@@ -376,40 +237,6 @@ export async function generateBubbleReply(
   return generateBurrowChatReply(history, userMessage, persona, petName);
 }
 
-export function composeSnowballBundle(
-  store: KnowShanStore,
-  preferredSessionId?: string,
-  preferredQuestionId?: string
-): SnowballDraftBundle {
-  const targetSession =
-    store.chatSessions.find((s) => s.id === preferredSessionId) ||
-    store.chatSessions.find((s) => s.id === store.activeSessionId) ||
-    store.chatSessions[0];
-  const latestVoice = store.dollVoiceRecords[0];
-  const raw = latestVoice?.transcript || "";
-  const { cleaned, redactedTerms } = redactPrivateTerms(raw);
-  const matchedQuestion =
-    store.questions.find((q) => q.id === preferredQuestionId) || store.questions[0];
-
-  return {
-    sourceLabel: latestVoice ? latestVoice.sourceLabel : "树洞记录",
-    sourceSessionId: targetSession?.id,
-    redactedTerms,
-    askTitle: matchedQuestion.title,
-    askDetail: cleaned,
-    askTopics: ["真实提问"],
-    matchedQuestion,
-    alternateQuestions: store.questions.slice(1),
-    answerDraft: cleaned,
-    answerDraftRaw: raw,
-    postTitle: "树洞记录",
-    articleBody: cleaned,
-    articleBodyRaw: raw,
-    pinBody: cleaned,
-    pinBodyRaw: raw,
-  };
-}
-
 export function desensitizeAndComposeDraft(
   question: ZhihuQuestion,
   whispers: WhisperEntry[],
@@ -420,12 +247,32 @@ export function desensitizeAndComposeDraft(
   desensitizedDraft: string;
   redactedTerms: string[];
 } {
-  const raw = whispers[0]?.rawText || "";
+  const raw = whispers[0]?.rawText || question.title;
   const { cleaned, redactedTerms } = redactPrivateTerms(raw);
   return {
-    rawDraft: raw || question.title,
-    desensitizedDraft: cleaned || question.title,
+    rawDraft: raw,
+    desensitizedDraft: cleaned,
     redactedTerms,
+  };
+}
+
+export function composeSnowballBundle(store: KnowShanStore): SnowballDraftBundle {
+  const q = store.questions[0];
+  return {
+    sourceLabel: "树洞记忆",
+    redactedTerms: [],
+    askTitle: q.title,
+    askDetail: "",
+    askTopics: [],
+    matchedQuestion: q,
+    alternateQuestions: store.questions.slice(1),
+    answerDraft: "",
+    answerDraftRaw: "",
+    postTitle: "",
+    articleBody: "",
+    articleBodyRaw: "",
+    pinBody: "",
+    pinBodyRaw: "",
   };
 }
 
@@ -437,7 +284,7 @@ export function computePersonaMirror(mbti: string, _interests: string[]): {
   const map: Record<string, { mirrorTrait: string; speakingStyle: string }> = {
     INFP: {
       mirrorTrait: "INFP 调停者 · 慢热护短的共情小狐狸",
-      speakingStyle: "从不催你讲大道理，只会蹲在地毯上陪你把叹气变成小雪球",
+      speakingStyle: "从不催你讲大道理，只会安静在冰屋玩雪陪着你",
     },
     INFJ: {
       mirrorTrait: "INFJ 提倡者 · 一眼看穿心事的温柔小狐狸",

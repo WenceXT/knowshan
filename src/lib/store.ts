@@ -7,15 +7,11 @@ import { DEMO_CONFIG, getBeijingDateString } from "@/lib/demo-config";
 const DATA_DIR = path.join(process.cwd(), "data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
 
-function ensureV11Store(rawObj: Partial<KnowShanStore>): KnowShanStore {
-  const fresh = createInitialStore();
-  if (rawObj.schemaVersion !== 11) {
+function ensureV12Store(rawObj: Partial<KnowShanStore>): KnowShanStore {
+  if (rawObj.schemaVersion !== 12) {
+    const fresh = createInitialStore();
     if (rawObj.persona?.nickname) fresh.persona.nickname = rawObj.persona.nickname;
     if (rawObj.persona?.mbti) fresh.persona.mbti = rawObj.persona.mbti;
-    if (typeof rawObj.pet?.exp === "number") {
-      fresh.pet.exp = rawObj.pet.exp;
-      fresh.pet.level = Math.floor(fresh.pet.exp / 120) + 1;
-    }
     if (typeof rawObj.pet?.name === "string" && rawObj.pet.name.trim()) {
       fresh.pet.name = rawObj.pet.name.trim();
     }
@@ -43,7 +39,7 @@ export function readStore(): KnowShanStore {
       return initial;
     }
     const raw = fs.readFileSync(STORE_PATH, "utf-8");
-    return ensureV11Store(JSON.parse(raw));
+    return ensureV12Store(JSON.parse(raw));
   } catch {
     return createInitialStore();
   }

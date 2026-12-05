@@ -14,37 +14,32 @@ import {
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
-const QUICK_CHAT_EXAMPLES = [
-  "今天开组会有点紧张，想跟你说说话缓一缓",
-  "晚上一个人待在屋里，陪我随便唠两句吧",
-];
-
 interface BurrowChatModalProps {
   store: KnowShanStore;
   isFullWindow: boolean;
+  initialTab?: "sessions" | "doll_voices";
   isRecordingShared: boolean;
   isPressingShared: boolean;
   recordingSecShared: number;
   onHoldSpeakStart: (sessionId?: string) => void;
   onStoreChange: (next: KnowShanStore) => void;
   onClose: () => void;
-  onPackLinkedVoiceSnowball: (snowballId: string) => void;
   showToast: (msg: string) => void;
 }
 
 export default function BurrowChatModal({
   store,
   isFullWindow,
+  initialTab = "sessions",
   isRecordingShared,
   isPressingShared,
   recordingSecShared,
   onHoldSpeakStart,
   onStoreChange,
   onClose,
-  onPackLinkedVoiceSnowball,
   showToast,
 }: BurrowChatModalProps) {
-  const [sidebarTab, setSidebarTab] = useState<"sessions" | "doll_voices">("sessions");
+  const [sidebarTab, setSidebarTab] = useState<"sessions" | "doll_voices">(initialTab);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [inputText, setInputText] = useState("");
@@ -59,10 +54,9 @@ export default function BurrowChatModal({
     store.chatSessions.find((s) => s.id === store.activeSessionId) ||
     store.chatSessions[0];
 
-  // 查找当前会话是否关联了「已保存的有效录音记录」（第四节：只有关联已保存有效录音记录时才能进入整理）
-  const linkedVoiceRecord = activeSession?.linkedVoiceId
-    ? store.dollVoiceRecords.find((v) => v.id === activeSession.linkedVoiceId)
-    : undefined;
+  useEffect(() => {
+    setSidebarTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -79,11 +73,11 @@ export default function BurrowChatModal({
     (v) => !qLower || v.transcript.toLowerCase().includes(qLower)
   );
 
-  const handleSendText = async (overrideText?: string) => {
-    const text = (overrideText ?? inputText).trim();
+  const handleSendText = async () => {
+    const text = inputText.trim();
     if (!text || sending) return;
     setSending(true);
-    if (!overrideText) setInputText("");
+    setInputText("");
 
     try {
       const res = await apiSendBurrowMessage({
@@ -129,17 +123,7 @@ export default function BurrowChatModal({
     onStoreChange(res.store);
     setSidebarTab("sessions");
     setDrawerOpen(false);
-    showToast("已定位到该条录音关联的树洞会话");
-  };
-
-  const handleTryRollIntoSnowball = () => {
-    if (!linkedVoiceRecord) {
-      showToast(
-        "普通文字聊天不会生成雪球；请先按住下方「按住说话」（或按住鼻子）录一段语音并保存记录哦"
-      );
-      return;
-    }
-    onPackLinkedVoiceSnowball(linkedVoiceRecord.snowballId);
+    showToast("已回到当时的对话上下文");
   };
 
   const showStaticSidebar = isFullWindow;
@@ -191,7 +175,7 @@ export default function BurrowChatModal({
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索私人记录…"
+            placeholder="搜索历史对话或语音…"
             className="w-full px-3.5 py-1.5 rounded-full bg-white text-[12px] text-[#4c3b2e] placeholder:text-[#9cb0c6] focus:outline-none"
           />
 
@@ -204,7 +188,7 @@ export default function BurrowChatModal({
                   : "text-[#7a8da3]"
               }`}
             >
-              会话 ({store.chatSessions.length})
+              冒泡对话 ({store.chatSessions.length})
             </button>
             <button
               onClick={() => setSidebarTab("doll_voices")}
@@ -214,7 +198,7 @@ export default function BurrowChatModal({
                   : "text-[#7a8da3]"
               }`}
             >
-              语音记录 ({store.dollVoiceRecords.length})
+              玩偶语音 ({store.dollVoiceRecords.length})
             </button>
           </div>
 
@@ -256,8 +240,7 @@ export default function BurrowChatModal({
                     </div>
                   );
                 })
-              : filteredVoices.length > 0
-              ? filteredVoices.map((v) => (
+              : filteredVoices.map((v) => (
                   <div key={v.id} className="p-2.5 rounded-[16px] bg-white/90 space-y-1.5">
                     <div className="flex items-center justify-between text-[10.5px] text-[#8ea2ba]">
                       <span className="font-bold text-[#b46914]">
@@ -270,12 +253,7 @@ export default function BurrowChatModal({
                         ×
                       </button>
                     </div>
-                    {v.isSimulatedTranscript && (
-                      <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                        演示模拟转写
-                      </span>
-                    )}
-                    <p className="text-[12px] text-[#4c3b2e] line-clamp-2 leading-snug">
+                    <p className="text-[12px] text-[#4c3b2e] leading-snug">
                       {v.transcript}
                     </p>
                     <div className="flex items-center justify-between pt-0.5">
@@ -286,31 +264,19 @@ export default function BurrowChatModal({
                         {playingId === v.id ? "■ 停止" : "▶ 听原声"}
                       </button>
                       <button
-                        onClick={() => onPackLinkedVoiceSnowball(v.snowballId)}
+                        onClick={() => handleContinueFromVoice(v)}
                         className="px-2.5 py-0.5 rounded-full bg-[#e8f2ff] text-[#3b7dd8] text-[11px] font-bold cursor-pointer"
                       >
-                        查看雪球 ›
+                        接着聊 ›
                       </button>
                     </div>
-                    <button
-                      onClick={() => handleContinueFromVoice(v)}
-                      className="text-[10.5px] text-[#647890] hover:underline cursor-pointer"
-                    >
-                      定位会话 ›
-                    </button>
                   </div>
-                ))
-              : (
-                  <div className="p-3 rounded-[14px] bg-white/70 text-[11.5px] text-[#7a8da3]">
-                    还没有已保存的有效录音记录。按住下方「按住说话」或首页鼻头即可录制。
-                  </div>
-                )}
+                ))}
           </div>
         </div>
 
         {/* MAIN CHAT AREA */}
         <div className="flex-1 flex flex-col min-w-0 bg-gradient-to-b from-[#f9fbff] to-[#eff6ff]">
-          {/* Top Bar */}
           <div className="px-4 py-3 bg-white/85 backdrop-blur-md border-b border-[#e8f0fb] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <button
@@ -336,37 +302,22 @@ export default function BurrowChatModal({
                   {activeSession?.title || `${petName}的树洞`}
                 </div>
                 <div className="text-[10.5px] text-[#7a8da3] truncate">
-                  {linkedVoiceRecord
-                    ? "已关联有效语音记录 · 可团进雪球"
-                    : `与 ${petName} 日常文字陪伴`}
+                  平时随便聊聊，旧想法会随时间悄悄长成左下角小雪球
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                onClick={handleTryRollIntoSnowball}
-                className={`px-3 py-1.5 rounded-full text-[12px] font-bold cursor-pointer transition ${
-                  linkedVoiceRecord
-                    ? "bg-[#3b82f6] text-white shadow-2xs"
-                    : "bg-[#edf4fc] text-[#6d85a3]"
-                }`}
-              >
-                团进雪球里
-              </button>
-              <button
-                onClick={onClose}
-                className="w-8 h-8 rounded-full bg-[#eef3fa] hover:bg-[#e2ebf7] flex items-center justify-center text-[#75889e] cursor-pointer"
-              >
-                <svg viewBox="0 0 20 20" className="w-4 h-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                  <line x1="5" y1="5" x2="15" y2="15" />
-                  <line x1="15" y1="5" x2="5" y2="15" />
-                </svg>
-              </button>
-            </div>
+            <button
+              onClick={onClose}
+              className="w-8 h-8 rounded-full bg-[#eef3fa] hover:bg-[#e2ebf7] flex items-center justify-center text-[#75889e] cursor-pointer shrink-0"
+            >
+              <svg viewBox="0 0 20 20" className="w-4 h-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <line x1="5" y1="5" x2="15" y2="15" />
+                <line x1="15" y1="5" x2="5" y2="15" />
+              </svg>
+            </button>
           </div>
 
-          {/* Messages */}
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
             {activeSession?.messages.map((m) => {
               const isUser = m.role === "user";
@@ -390,22 +341,15 @@ export default function BurrowChatModal({
                     }`}
                   >
                     {m.inputType === "voice" && (
-                      <div className="flex items-center gap-2 mb-1">
-                        <button
-                          onClick={() => handlePlayVoice(m.id, m.content, m.audioUrl)}
-                          className={`flex items-center gap-1 text-[11px] font-bold ${
-                            isUser ? "text-white/95" : "text-[#4a7ec7]"
-                          } cursor-pointer`}
-                        >
-                          <span>{playingId === m.id ? "■ 停止" : "▶ 语音记录"}</span>
-                          {m.durationSec && <span>{m.durationSec}&quot;</span>}
-                        </button>
-                        {m.isSimulatedTranscript && (
-                          <span className="px-1.5 py-0.2 rounded bg-white/25 text-[10px]">
-                            演示模拟转写
-                          </span>
-                        )}
-                      </div>
+                      <button
+                        onClick={() => handlePlayVoice(m.id, m.content, m.audioUrl)}
+                        className={`flex items-center gap-1 text-[11px] font-bold mb-1 ${
+                          isUser ? "text-white/95" : "text-[#4a7ec7]"
+                        } cursor-pointer`}
+                      >
+                        <span>{playingId === m.id ? "■ 停止" : "▶ 语音记录"}</span>
+                        {m.durationSec && <span>{m.durationSec}&quot;</span>}
+                      </button>
                     )}
                     <div className="whitespace-pre-wrap">
                       {isUser ? m.content : withPetName(m.content, petName)}
@@ -421,21 +365,7 @@ export default function BurrowChatModal({
             <div ref={scrollEndRef} />
           </div>
 
-          {/* 快捷聊天示例（第四节：树洞快捷示例和普通文字输入继续用于原有日常陪伴体验） */}
-          <div className="px-3 pt-2 bg-white/80 flex items-center gap-1.5 overflow-x-auto">
-            {QUICK_CHAT_EXAMPLES.map((ex, i) => (
-              <button
-                key={i}
-                onClick={() => handleSendText(ex)}
-                className="px-2.5 py-1 rounded-full bg-[#f1f6fd] hover:bg-[#e3eefc] text-[11px] text-[#5c728d] whitespace-nowrap cursor-pointer"
-              >
-                {ex}
-              </button>
-            ))}
-          </div>
-
-          {/* 共用按住说话逻辑 + 普通文字输入栏 */}
-          <div className="p-3 bg-white/92 border-t border-[#e8f0fb] space-y-2">
+          <div className="p-3 bg-white/92 border-t border-[#e8f0fb]">
             <div className="flex items-center gap-2">
               <button
                 onPointerDown={(e) => {
@@ -466,13 +396,13 @@ export default function BurrowChatModal({
                     handleSendText();
                   }
                 }}
-                placeholder={`跟 ${petName} 打字聊聊…`}
+                placeholder={`跟 ${petName} 随便冒泡聊聊…`}
                 className="flex-1 rounded-full bg-[#f3f7fd] px-4 py-2.5 text-[13.5px] text-[#3f3125] placeholder:text-[#9cb0c6] focus:outline-none focus:bg-white"
               />
 
               <button
                 disabled={!inputText.trim() || sending}
-                onClick={() => handleSendText()}
+                onClick={handleSendText}
                 className="px-4 py-2.5 rounded-full bg-[#63a4f7] disabled:opacity-40 text-white text-[13px] font-bold shrink-0 cursor-pointer transition"
               >
                 发送

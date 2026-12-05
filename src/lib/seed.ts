@@ -1,5 +1,11 @@
 import { DEMO_CONFIG, getBeijingDateString } from "@/lib/demo-config";
-import { AccessoryItem, HoardedItem, KnowShanStore, ZhihuQuestion } from "@/types/knowshan";
+import {
+  AccessoryItem,
+  HoardedItem,
+  KnowShanStore,
+  MemoryIdeaItem,
+  ZhihuQuestion,
+} from "@/types/knowshan";
 
 export const ACCESSORIES: AccessoryItem[] = [
   {
@@ -31,7 +37,7 @@ export const ACCESSORIES: AccessoryItem[] = [
     name: "小银鳕鱼零嘴",
     icon: "fish",
     costExp: 120,
-    description: "雪球发布兑换的最爱零食挂件",
+    description: "雪地里最爱的银鳕鱼小零食挂件",
     slot: "hand",
   },
   {
@@ -54,20 +60,20 @@ export const ALL_HOARD_TREASURES: HoardedItem[] = [
     upvotes: "2.4 万赞同",
     excerpt:
       "人们总是把聚光灯打在自己身上。你在台上卡壳的两秒钟，台下同学大概率在想中午吃什么，真没人盯着你的失误记仇。",
-    reason: "看山从雪原散步叼回屋里的小卡片",
+    reason: "昨晚听你说汇报忘词，看山特意从雪原叼回来的",
     zhihuUrl:
       "https://www.zhihu.com/search?type=content&q=%E8%81%9A%E5%85%89%E7%81%AF%E6%95%88%E5%BA%94+%E5%BD%93%E4%BC%97%E5%87%BA%E7%B3%97",
   },
   {
     id: "h-2",
-    itemName: "冰晶小鱼摆件",
+    itemName: "发光小银鳕鱼",
     emoji: "fish",
     postTitle: "内向的人怎么用「说人话」的方式稳稳拿捏小组汇报？",
     author: "苏菲 · 8,920 赞同",
     upvotes: "8,920 赞同",
     excerpt:
       "不用硬装脱口秀演员。每页 PPT 底下留一句像跟朋友聊天一样的过渡句，紧张时照着念也超自然。",
-    reason: "顺爪从知乎雪地捡回来的亮晶晶小摆件",
+    reason: "看你收藏夹里攒了好几篇演讲帖，顺爪捡回来的",
     zhihuUrl:
       "https://www.zhihu.com/search?type=content&q=%E5%86%85%E5%90%91%E8%80%85%E5%A6%82%E4%BD%95%E5%81%9A%E5%A5%BDPresentation",
   },
@@ -79,10 +85,10 @@ export const ALL_HOARD_TREASURES: HoardedItem[] = [
     author: "栖迟 · 1.5 万赞同",
     upvotes: "1.5 万赞同",
     excerpt:
-      "凌晨十二点半的大脑只是累了，不是你不好。把心事说出来团成雪球，睡醒太阳出来就轻一半了。",
-    reason: "留给夜里还在亮着屏幕发呆的你",
+      "凌晨十二点半的大脑只是累了，不是你不好。把心事说出来收进树洞，睡醒太阳出来就轻一半了。",
+    reason: "留给半夜还在亮着屏幕发呆的你",
     zhihuUrl:
-      "https://www.zhihu.com/search?type=content&q=%E6%B7%B1%E5%A4%9C%E6%83%85%E7%BB%AA%E5%8F%8D%E5%88%8D+%E7%89%A9%E7%90%86%E6%89%93%E6%96%AD",
+      "https://www.zhihu.com/search?type=content&q=%E6%B7%B1%E5%A4%9C%E6%83%85%E7%BB%AA%E5%8F%8D%E5%88%8D+%E7%89%A9%E7%90%86%E5%89%93%E6%96%AD",
   },
   {
     id: "h-4",
@@ -92,8 +98,8 @@ export const ALL_HOARD_TREASURES: HoardedItem[] = [
     author: "温酒 · 3.1 万赞同",
     upvotes: "3.1 万赞同",
     excerpt:
-      "洗完热水澡钻进刚晒过的被窝，或者摸摸桌角陪伴你的小摆件——把注意力收回到手边五平米，焦虑就追不上你。",
-    reason: "刚去热榜雪地转了一圈带回来暖手的",
+      "洗完热水澡钻进刚晒过的被窝，或者给桌角的小摆件换顶新帽子——把注意力收回到手边五平米，焦虑就追不上你。",
+    reason: "看山刚去热榜雪地转了一圈，给你带回来暖手的",
     zhihuUrl:
       "https://www.zhihu.com/search?type=content&q=%E7%8B%AC%E5%A4%84%E4%BD%8E%E6%88%90%E6%9C%AC%E5%B9%B8%E7%A6%8F%E7%9A%84%E5%B0%8F%E4%BA%8B",
   },
@@ -101,11 +107,11 @@ export const ALL_HOARD_TREASURES: HoardedItem[] = [
     id: "h-5",
     itemName: "折成纸飞机的备忘录",
     emoji: "plane",
-    postTitle: "为什么我们总觉得自己的经历很普通，不配写出来提问或分享？",
+    postTitle: "为什么我们总觉得自己的经历很普通，不配写出来分享？",
     author: "林夏 · 1.2 万赞同",
     upvotes: "1.2 万赞同",
     excerpt:
-      "真正引发共鸣的往往不是宏大叙事，而是一个普通人真实遇到的具体小困惑。",
+      "真正帮到别人的往往不是大神俯视的完美攻略，而是一个刚踩完坑的普通人回头喊的一句『别怕，这儿有块石头』。",
     reason: "在雪原路过一片树洞时捡到的纸飞机",
     zhihuUrl:
       "https://www.zhihu.com/search?type=content&q=%E6%99%AE%E9%80%9A%E4%BA%BA%E7%9A%84%E7%BB%8F%E5%8E%86%E5%80%BC%E5%BE%97%E5%88%86%E4%BA%AB%E5%90%97",
@@ -119,48 +125,9 @@ export const ALL_HOARD_TREASURES: HoardedItem[] = [
     upvotes: "1.9 万赞同",
     excerpt:
       "看到很敬重的前辈上台前也在偷偷深呼吸搓手心，那一刻突然明白，勇敢不是不发抖，是带着发抖把话说完。",
-    reason: "在冰海岸边趴了半天挑出来的亮晶晶贝壳",
+    reason: "看山在冰海岸边趴了半天挑出来的亮晶晶贝壳",
     zhihuUrl:
       "https://www.zhihu.com/search?type=content&q=%E5%92%8C%E4%B8%8D%E5%AE%8C%E7%BE%8E%E7%9A%84%E8%87%AA%E5%B7%B1%E5%92%8C%E8%A7%A3",
-  },
-  {
-    id: "h-7",
-    itemName: "金色小铃铛",
-    emoji: "bell",
-    postTitle: "第一次在知乎收到陌生人认真的回答与建议是什么体验？",
-    author: "小透明答主 · 9,400 赞同",
-    upvotes: "9,400 赞同",
-    excerpt:
-      "原本只是随口把困扰问了出来，没想到收到好几条真诚又长篇的过来人建议。",
-    reason: "雪地里叮当作响的金色小铃铛，替你攒着好运",
-    zhihuUrl:
-      "https://www.zhihu.com/search?type=content&q=%E7%AC%AC%E4%B8%80%E6%AC%A1%E5%9C%A8%E7%9F%A5%E4%B9%8E%E6%94%B6%E5%88%B0%E6%84%9F%E8%B0%A2",
-  },
-  {
-    id: "h-8",
-    itemName: "北极冰晶玫瑰",
-    emoji: "crystal",
-    postTitle: "敏感内耗的人，如何保护好自己的能量场？",
-    author: "沈知微 · 2.7 万赞同",
-    upvotes: "2.7 万赞同",
-    excerpt:
-      "敏感其实是很珍贵的天赋，你只是感受力比别人细腻。给情绪找一个安全的小出口，它就会变成你的好奇心。",
-    reason: "刚从极光底下挖出来的透明冰晶",
-    zhihuUrl:
-      "https://www.zhihu.com/search?type=content&q=%E6%95%8F%E6%84%9F%E5%86%85%E8%80%97%E7%9A%84%E4%BA%BA%E5%A6%82%E4%BD%95%E4%BF%9D%E6%8A%A4%E8%83%BD%E9%87%8F",
-  },
-  {
-    id: "h-9",
-    itemName: "暖黄小橡果",
-    emoji: "acorn",
-    postTitle: "二十岁出头感到迷茫慢半拍，真的要紧吗？",
-    author: "北极狐来信 · 1.6 万赞同",
-    upvotes: "1.6 万赞同",
-    excerpt:
-      "每个人都有自己的时区。有人二十二岁开花，有人二十八岁才发芽，慢慢攒着自己的小橡果就很好。",
-    reason: "藏在沙发缝里准备送给你的小礼物",
-    zhihuUrl:
-      "https://www.zhihu.com/search?type=content&q=%E4%BA%8C%E5%8D%81%E5%B2%81%E8%BF%B7%E8%8C%AB%E6%85%A2%E5%8D%8A%E6%8B%8D",
   },
 ];
 
@@ -168,13 +135,13 @@ export const QUESTION_POOL: ZhihuQuestion[] = [
   {
     id: "q-pre-nervous",
     title: "第一次上台演讲紧张到忘词搞砸了，是怎样的体验？后来怎么走出来的？",
-    bubblePrompt: "最近有没有哪件堵在心里的小事，想按住我的黑鼻子跟我说说？",
-    topic: "知乎推荐问题 · 1.4 万人关注",
+    bubblePrompt: "上台汇报紧张到忘词搞砸了，后来是怎么走出来的？",
+    topic: "知乎问题 · 1.4 万人关注",
     followers: 14820,
     views: "892 万浏览",
     matchScore: 98,
-    matchReason: "推荐问题浏览入口（按住鼻子录下真实经历即可滚出专属问题雪球）",
-    zhidaInsight: "按住刘看山的黑鼻子录一段话并保存，就能看它蹲下滚出你的专属问题雪球。",
+    matchReason: "你在玩偶语音与树洞复盘里提到过小组 Pre 忘词和关键词小手卡",
+    zhidaInsight: "真实走出来的小妙招比完美演讲技巧更能安慰同频的人。",
     zhihuSearchUrl:
       "https://www.zhihu.com/search?type=content&q=%E4%B8%8A%E5%8F%B0%E6%BC%94%E8%AE%B2%E7%B4%A7%E5%BC%A0%E5%BF%98%E8%AF%8D%E6%98%AF%E6%80%8E%E6%A0%B7%E7%9A%84%E4%BD%93%E9%AA%8C",
     keywords: ["pre", "演讲", "汇报", "上台", "紧张", "忘词", "搞砸", "答辩", "社死", "发抖", "手卡"],
@@ -182,55 +149,148 @@ export const QUESTION_POOL: ZhihuQuestion[] = [
   {
     id: "q-intern-choice",
     title: "大学生找第一份实习时，应该优先看重个人兴趣还是薪资待遇？",
-    bubblePrompt: "找第一份实习的时候，你会更看重喜欢的方向还是现实补贴？",
-    topic: "知乎推荐问题 · 3.2 万人关注",
+    bubblePrompt: "找第一份实习的时候，你会优先选喜欢的方向还是给得更多的岗位？",
+    topic: "知乎问题 · 3.2 万人关注",
     followers: 32100,
     views: "2,150 万浏览",
     matchScore: 95,
-    matchReason: "推荐问题浏览",
-    zhidaInsight: "真实列出权衡的具体条件，更容易收到过来人的走心建议。",
+    matchReason: "你和刘看山冒泡聊过内容策划岗与高日薪打杂岗之间的权衡",
+    zhidaInsight: "列出大三试错成本与最低房租底线的真实账单，非常有参考价值。",
     zhihuSearchUrl:
       "https://www.zhihu.com/search?type=content&q=%E5%A4%A7%E5%AD%A6%E7%94%9F%E7%AC%AC%E4%B8%80%E4%BB%BD%E5%AE%9E%E4%B9%A0+%E5%85%B4%E8%B6%A3%E8%BF%98%E6%98%AF%E8%96%AA%E8%B5%84",
-    keywords: ["实习", "工作", "薪资", "工资", "补贴", "兴趣", "offer", "秋招", "春招", "简历"],
-  },
-  {
-    id: "q-english-interview",
-    title: "第一次参加全英文或高压专业面试特别紧张，应该如何准备？",
-    bubblePrompt: "遇到高压面试紧张到大脑空白时，怎么提前准备才不慌？",
-    topic: "知乎推荐问题 · 1.8 万人关注",
-    followers: 18400,
-    views: "1,060 万浏览",
-    matchScore: 92,
-    matchReason: "推荐问题浏览",
-    zhidaInsight: "准备两三个能随时展开的真实案例最管用。",
-    zhihuSearchUrl:
-      "https://www.zhihu.com/search?type=content&q=%E7%AC%AC%E4%B8%80%E6%AC%A1%E5%85%A8%E8%8B%B1%E6%96%87%E9%9D%A2%E8%AF%95%E5%A6%82%E4%BD%95%E5%87%86%E5%A4%87",
-    keywords: ["面试", "英文", "口语", "卡壳", "准备", "提问", "考核"],
+    keywords: ["实习", "工作", "薪资", "工资", "补贴", "兴趣", "offer", "秋招", "简历"],
   },
   {
     id: "q-late-night-solitude",
     title: "有哪些只有长期独处或熬夜的人才会懂的「深夜瞬间」？",
-    bubblePrompt: "熬到深夜还舍不得睡的时候，你在想些什么呢？",
-    topic: "知乎推荐问题 · 2.6 万人关注",
+    bubblePrompt: "熬到深夜关了台灯之后，都有哪些只有自己懂的瞬间？",
+    topic: "知乎问题 · 2.6 万人关注",
     followers: 26390,
     views: "1,840 万浏览",
     matchScore: 93,
-    matchReason: "推荐问题浏览",
-    zhidaInsight: "把深夜的真实疑问记下来，常会遇到同频的知友。",
+    matchReason: "你在深夜 00:30 对着玩偶鼻子录下过关灯卸下防备的那段独白",
+    zhidaInsight: "凌晨关掉台灯后的那口气，写出来总会收到很多陌生人的「晚安」。",
     zhihuSearchUrl:
       "https://www.zhihu.com/search?type=content&q=%E7%8B%AC%E5%A4%84%E6%88%96%E7%86%AC%E5%A4%9C%E7%9A%84%E6%B7%B1%E5%A4%9C%E7%9E%AC%E9%97%B4",
-    keywords: ["熬夜", "凌晨", "睡不着", "失眠", "孤独", "独居", "一个人", "累", "内耗", "焦虑"],
+    keywords: ["熬夜", "凌晨", "睡不着", "失眠", "孤独", "独居", "一个人", "累", "关了灯"],
+  },
+  {
+    id: "q-silent-reader",
+    title: "为什么现在很多人习惯把心事写进备忘录，却不敢发出来？",
+    bubblePrompt: "为什么我们总习惯把心事写进备忘录，到了发布框前又默默删掉？",
+    topic: "知乎问题 · 1.9 万人关注",
+    followers: 19450,
+    views: "1,120 万浏览",
+    matchScore: 91,
+    matchReason: "你在树洞聊到过写完长段感想怕被熟人认出来又删掉的习惯",
+    zhidaInsight: "默认匿名与隐私脱敏能帮你放心把真实感受留下来。",
+    zhihuSearchUrl:
+      "https://www.zhihu.com/search?type=content&q=%E6%8A%8A%E6%83%B3%E6%B3%95%E5%86%99%E5%9C%A8%E5%A4%87%E5%BF%98%E5%BD%95%E4%B8%8D%E6%95%A2%E5%8F%91",
+    keywords: ["备忘录", "不敢发", "朋友圈", "社恐", "表达", "熟人", "删"],
   },
 ];
 
-/**
- * 新会话默认初始状态（严格遵循交付文档 v1.0 第九节第 1 条：
- * 从零银鳕鱼库存、无已保存录音、无内容雪球、默认宠物名「刘看山」、当日触摸经验 0 点开始）
- */
+export const INITIAL_MEMORY_POOL: MemoryIdeaItem[] = [
+  {
+    id: "mem-pre-voice",
+    sourceType: "voice",
+    sourceLabel: "来自语音记录 · 昨晚 23:42 玩偶鼻头悄悄话",
+    createdAt: "昨晚 23:42",
+    linkedVoiceId: "vr-demo-1",
+    linkedSessionId: "sess-pre",
+    originalText:
+      "今天下午在新闻学院张老师的传播学专业课做小组 Pre 彻底搞砸了，看到台下几十双眼睛盯着我，脑子一下全白了，声音都在抖……后来想通了，下次绝不死背逐字稿，只带一张写三个过渡关键词的小手卡，用说人话的方式讲。",
+    organizedTitle: "从课堂汇报忘词断片，到用「三词小手卡」代替死背逐字稿",
+    organizedSummary:
+      "上台面对几十双眼睛容易因追求一字不差而大脑空白；复盘后找到更松弛的应对方式——放弃背全文，只留三个路标关键词。",
+    organizedPoints: [
+      "越想一字不差背完美原稿，卡住一个词时越容易全线慌乱",
+      "准备写有 3 个核心过渡词的小手卡，台上像和朋友聊天一样自然串联",
+      "允许自己停顿深呼吸，真实表达比完美背诵更有底气",
+    ],
+    matchedQuestionId: "q-pre-nervous",
+    draftContent:
+      "刚经历完几乎一模一样的一幕，趁着记忆还热乎留个真实复盘：\n\n前阵子在我们学院任课老师的专业课做小组 Pre，一抬头看到台下几十双眼睛盯着自己，脑子瞬间断片，准备好的词忘得一干二净，连声音都在发抖。\n\n下台缓过来之后我复盘了一下，发现自己最大的坑就是「试图一字不差背逐字稿」——一旦忘掉一个连接词，整个人就会瞬间慌乱。后来我给自己定了个新办法：上台只带一张写着三个核心过渡关键词的小手卡，卡壳时看一眼路标，直接用平时说话的大白话往下接。\n\n勇敢不是一点都不发抖，而是带着紧张把想说的话讲完。希望能给刚经历过上台出糗的你一点安慰。",
+    rawDraftContent:
+      "刚经历完几乎一模一样的一幕，趁着记忆还热乎留个真实复盘：\n\n前阵子在新闻学院张老师的传播学专业课做小组 Pre，一抬头看到台下几十双眼睛盯着自己，脑子瞬间断片，准备好的词忘得一干二净，连声音都在发抖。\n\n下台缓过来之后我复盘了一下，发现自己最大的坑就是「试图一字不差背逐字稿」。后来我给自己定了个新办法：上台只带一张写着三个核心过渡关键词的小手卡，直接用平时说话的大白话往下接。",
+    redactedTerms: ["新闻学院 → 我们学院", "张老师 → 任课老师", "传播学专业课 → 专业课"],
+  },
+  {
+    id: "mem-intern-chat",
+    sourceType: "dialogue",
+    sourceLabel: "来自冒泡对话 · 前天 22:24《第一份实习选兴趣还是薪资》",
+    createdAt: "前天 22:24",
+    linkedSessionId: "sess-intern",
+    originalText:
+      "手头有两个暑期实习机会，一个是自己超喜欢的内容策划但补贴很少，另一个是日常打杂但日薪高一倍。聊完发现大三暑假试错机会不多，只要先算清最低房租底线，还是能留下真实作品的岗位秋招更不后悔。",
+    organizedTitle: "大三第一份暑期实习的账单：先守住生活底线，再选能攒作品的方向",
+    organizedSummary:
+      "在低补贴心仪内容岗与高日薪打杂岗之间纠结时，把「秋招简历含金量」与「最低租房生存线」拆开算清楚，答案就会浮现。",
+    organizedPoints: [
+      "大三暑假是秋招前最关键的试错窗口，纯打杂岗位三个月后很难写进简历",
+      "先算出覆盖房租与吃饭的最低成本线，确认经济风险可控",
+      "在能兜底的前提下，优先选能产出真实代表作的垂直岗位",
+    ],
+    matchedQuestionId: "q-intern-choice",
+    draftContent:
+      "正好前两天刚在心里算明白这笔账，分享一下我自己的真实权衡过程：\n\n当时手头同时有两个暑期机会：一个是自己很喜欢的内容策划岗，但补贴偏少；另一个日薪几乎高出一倍，但工作内容基本是日常琐碎打杂。\n\n纠结了一整晚后我想明白了两件事：\n1. 大三暑假其实是正式秋招前最后一次低成本试错机会，如果为了多拿一点短期日薪去纯打杂，三个月后改简历时大概率会后悔没有拿得出手的作品；\n2. 现实开销也不能硬扛，可以先冷静算出房租+吃饭的最低底线，只要补贴加手头积蓄能稳稳兜住底线，就果断去能攒下真本事的方向。",
+    rawDraftContent:
+      "正好前两天刚在心里算明白这笔账，分享一下我自己的真实权衡过程：\n\n当时手头同时有两个暑期机会：一个是自己很喜欢的内容策划岗，但补贴偏少；另一个日薪几乎高出一倍，但工作内容基本是日常琐碎打杂。\n\n只要先算出房租与吃饭的最低底线能兜住，大三暑假还是优先选能留下真实作品的岗位最不后悔。",
+    redactedTerms: ["已检查：未包含学校与真实姓名"],
+  },
+  {
+    id: "mem-night-voice",
+    sourceType: "voice",
+    sourceLabel: "来自语音记录 · 凌晨 00:30 玩偶鼻头悄悄话",
+    createdAt: "凌晨 00:30",
+    linkedVoiceId: "vr-demo-2",
+    linkedSessionId: "sess-night",
+    originalText:
+      "一个人熬到十二点半还没睡，白天在外面装得像没事人一样什么都能扛，直到关了台灯躺下来，才觉得今天其实挺累的，只有半夜这一小会儿完全属于自己。",
+    organizedTitle: "关掉台灯后的凌晨十二点半：白天装大人，夜里才舍得松一口气",
+    organizedSummary:
+      "很多时候舍不得睡并不是精力过剩，而是白天一直绷着弦应对外界，只有夜深安静下来才拥有真正属于自己的一小块时间。",
+    organizedPoints: [
+      "白天习惯了表现得情绪稳定、什么都能搞定",
+      "关掉台灯的那一刻，紧绷了一整天的防备才真正卸下来",
+      "那十几分钟的安静发呆，其实是给自己充电的缓冲带",
+    ],
+    matchedQuestionId: "q-late-night-solitude",
+    draftContent:
+      "对我来说，大概是凌晨十二点半刚关掉桌角小台灯的那几分钟吧。\n\n白天在外面不管是上课还是处理杂事，总习惯装出一副「没事人、什么都能搞定」的样子；好像只有等屋里彻底黑下来、手机不再弹消息的时候，才突然察觉到今天其实真的挺累的。\n\n以前总责怪自己报复性熬夜，后来慢慢和解了——那半小时发呆叹气的时间，其实就是留给自己的小小缓冲带。松完这口气，明天又能继续往前走了。",
+    rawDraftContent:
+      "对我来说，大概是凌晨十二点半刚关掉桌角小台灯的那几分钟吧。\n\n白天在外面总习惯装出一副没事人的样子，直到屋里安静下来，才察觉今天其实挺累的。那半小时安静独处的时间，其实是留给自己的小小缓冲带。",
+    redactedTerms: ["已检查：未包含学校与真实姓名"],
+  },
+  {
+    id: "mem-memo-chat",
+    sourceType: "dialogue",
+    sourceLabel: "来自冒泡对话 · 上周日 21:50《写进备忘录里的心事》",
+    createdAt: "上周日 21:50",
+    linkedSessionId: "sess-memo",
+    originalText:
+      "手机备忘录里攒了好多写了一半的话，每次点进发布框看到熟人列表又默默退出来删掉，总觉得自己的小烦恼太普通，怕被人对号入座。",
+    organizedTitle: "手机备忘录里的半截草稿：不是不想表达，只是怕被熟人围观",
+    organizedSummary:
+      "欲言又止往往不是没有表达欲，而是朋友圈熟人太多怕被过度解读，又总苛求写得足够深刻才配发出来。",
+    organizedPoints: [
+      "在熟人社交圈里发真实情绪，总担心被认识的人对号入座或议论",
+      "容易陷入「这点小事是不是太矫情」的自我审查，写完又删",
+      "换一个没有熟人包袱的角落匿名留存，反而能找回坦诚表达的轻松感",
+    ],
+    matchedQuestionId: "q-silent-reader",
+    draftContent:
+      "翻了一下自己的手机备忘录，里面躺着几十条写了三四行又没发出去的草稿。\n\n每次遇到一点想吐槽或记录的瞬间，兴冲冲打完字，一想到列表里有老师、同事、半熟不熟的同学，脑子里就开始自动模拟别人看到后的反应，最后还是默默全选删除。\n\n其实我们不是失去了分享欲，只是需要一个不用端着架子、也不怕被熟人对号入座的安全角落，安安静静把真实的感受放出来透透气。",
+    rawDraftContent:
+      "翻了一下自己的手机备忘录，里面躺着几十条写了三四行又没发出去的草稿。其实我们不是失去了分享欲，只是需要一个不怕被熟人对号入座的安全角落透透气。",
+    redactedTerms: ["已检查：未包含学校与真实姓名"],
+  },
+];
+
 export function createInitialStore(): KnowShanStore {
   const todayBj = getBeijingDateString();
   return {
-    schemaVersion: 11,
+    schemaVersion: 12,
     persona: {
       nickname: "蟹味",
       mbti: "INFP",
@@ -244,63 +304,225 @@ export function createInitialStore(): KnowShanStore {
         silentDays: 12,
       },
       mirrorTrait: "INFP 调停者 · 慢热护短的共情小狐狸",
-      speakingStyle: "从不催你讲大道理，只会蹲在地毯上陪你把心事团成小雪球",
+      speakingStyle: "从不催你讲大道理，只会安静在冰屋玩雪陪着你",
     },
     pet: {
       name: DEMO_CONFIG.DEFAULT_PET_NAME,
       mood: "calm",
-      energy: 86,
+      energy: 88,
       hasDarkCircles: false,
-      exp: 120,
-      level: 2,
+      exp: 260,
+      level: 3,
       touchXpDate: todayBj,
       dailyTouchXp: 0,
-      codfishCount: DEMO_CONFIG.INITIAL_CODFISH_COUNT, // 严格初始为 0
-      snowballProgress: 0, // 无已保存有效录音时无内容雪球
+      codfishCount: 2,
+      snowballProgress: 20,
       unlockedItems: ["thick_glasses", "zhihu_scarf", "camp_beanie"],
       equippedItems: [],
-      lastSyncAt: "刚刚 · 小窝待机中",
-      statusMessage: "摸摸头、捏捏脸，或者按住黑鼻子跟我说说话吧",
+      lastSyncAt: "刚刚 · 小窝陪伴中",
+      statusMessage: "刘看山正在冰屋里悠闲待机玩雪呢",
     },
-    whispers: [],
+    whispers: [
+      {
+        id: "w-demo-1",
+        createdAt: "昨晚 23:42",
+        source: "hardware_nose",
+        rawText:
+          "今天下午在新闻学院张老师的传播学专业课做小组 Pre 彻底搞砸了，看到台下几十双眼睛盯着我，脑子一下全白了……下次带张写三个过渡关键词的小手卡。",
+        emotionTag: "复盘小记",
+        emotionColor: "#38bdf8",
+        structuredSummary: "从背逐字稿卡壳到改用三词小手卡的真实心得",
+        corePainPoint: "越怕出错越容易断片",
+        hiddenValue: "能帮到同样害怕上台的同学",
+        bubbleQuestion: "上台汇报紧张到忘词搞砸了，后来是怎么走出来的？",
+        matchedQuestionIds: ["q-pre-nervous"],
+      },
+    ],
     questions: QUESTION_POOL,
     activeQuestionId: "q-pre-nervous",
     dialogues: {},
     chatSessions: [
       {
-        id: "sess-welcome",
-        title: "树洞日常陪伴",
-        createdAt: "今天",
-        updatedAt: "刚刚",
+        id: "sess-pre",
+        title: "小组汇报忘词的复盘",
+        createdAt: "昨晚 23:42",
+        updatedAt: "昨晚 23:46",
+        source: "mixed",
+        allowForCreation: true,
+        linkedVoiceId: "vr-demo-1",
+        messages: [
+          {
+            id: "sm-1",
+            sessionId: "sess-pre",
+            role: "user",
+            content:
+              "今天下午在新闻学院张老师的传播学专业课做小组 Pre 彻底搞砸了，看到台下几十双眼睛盯着我，脑子一下全白了，声音都在抖……",
+            inputType: "voice",
+            source: "doll",
+            durationSec: 13,
+            createdAt: "23:42",
+          },
+          {
+            id: "sm-2",
+            sessionId: "sess-pre",
+            role: "kanshan",
+            content:
+              "摸摸头，第一次在几十个人面前脱稿讲本来就很容易断片呀，真的一点都不丢人。现在缓过劲来了吗？",
+            inputType: "text",
+            source: "web",
+            createdAt: "23:43",
+          },
+          {
+            id: "sm-3",
+            sessionId: "sess-pre",
+            role: "user",
+            content:
+              "好一点了。刚刚想通了，当时越想一字不差背原稿就越慌，下次我就带张只写三个过渡关键词的小手卡，用说人话的方式讲。",
+            inputType: "text",
+            source: "web",
+            createdAt: "23:45",
+          },
+          {
+            id: "sm-4",
+            sessionId: "sess-pre",
+            role: "kanshan",
+            content:
+              "对嘛！关键词小手卡可比死背稿子管用多了，我悄悄帮你记在树洞里啦。",
+            inputType: "text",
+            source: "web",
+            createdAt: "23:46",
+          },
+        ],
+      },
+      {
+        id: "sess-intern",
+        title: "第一份实习选兴趣还是薪资",
+        createdAt: "前天 22:15",
+        updatedAt: "前天 22:24",
         source: "web",
         allowForCreation: true,
         messages: [
           {
-            id: "sm-welcome-1",
-            sessionId: "sess-welcome",
-            role: "kanshan",
+            id: "sm-201",
+            sessionId: "sess-intern",
+            role: "user",
             content:
-              "欢迎回到冰屋树洞！平时打字聊天我会一直陪着你；如果想把亲口说的一件事团成「问题雪球」发出去换银鳕鱼，记得按住我的黑鼻子（或下方按住说话）录一段语音并保存哦。",
+              "手头有两个暑期实习机会，一个是自己超喜欢的内容策划但补贴很少，另一个是日常打杂但日薪高一倍，纠结一晚上了。",
             inputType: "text",
             source: "web",
-            createdAt: "刚刚",
+            createdAt: "22:15",
+          },
+          {
+            id: "sm-202",
+            sessionId: "sess-intern",
+            role: "kanshan",
+            content:
+              "换谁都会纠结呀！如果抛开钱不看，去打杂那个岗位待三个月，秋招写简历的时候你会觉得亏吗？",
+            inputType: "text",
+            source: "web",
+            createdAt: "22:16",
+          },
+          {
+            id: "sm-203",
+            sessionId: "sess-intern",
+            role: "user",
+            content:
+              "真会觉得亏……大三暑假试错机会不多，只要先算清最低房租底线能兜住，还是选能留下真实作品的岗位更不后悔。",
+            inputType: "text",
+            source: "web",
+            createdAt: "22:24",
+          },
+        ],
+      },
+      {
+        id: "sess-night",
+        title: "凌晨关灯后的独处时间",
+        createdAt: "今天 00:30",
+        updatedAt: "今天 00:31",
+        source: "doll",
+        allowForCreation: true,
+        linkedVoiceId: "vr-demo-2",
+        messages: [
+          {
+            id: "sm-301",
+            sessionId: "sess-night",
+            role: "user",
+            content:
+              "一个人熬到十二点半还没睡，白天在外面装得像没事人一样，关了台灯才觉得今天其实挺累的，只有这一小会儿完全属于自己。",
+            inputType: "voice",
+            source: "doll",
+            durationSec: 9,
+            createdAt: "00:30",
+          },
+          {
+            id: "sm-302",
+            sessionId: "sess-night",
+            role: "kanshan",
+            content:
+              "白天绷了一整天辛苦啦，我在冰屋地毯上安静陪你待一会儿，不催你睡觉。",
+            inputType: "text",
+            source: "web",
+            createdAt: "00:31",
+          },
+        ],
+      },
+      {
+        id: "sess-memo",
+        title: "写进备忘录里的心事",
+        createdAt: "上周日 21:50",
+        updatedAt: "上周日 21:52",
+        source: "web",
+        allowForCreation: true,
+        messages: [
+          {
+            id: "sm-401",
+            sessionId: "sess-memo",
+            role: "user",
+            content:
+              "手机备忘录里攒了好多写了一半的话，每次点进发布框看到熟人列表又默默退出来删掉，怕被人对号入座。",
+            inputType: "text",
+            source: "web",
+            createdAt: "21:50",
+          },
+          {
+            id: "sm-402",
+            sessionId: "sess-memo",
+            role: "kanshan",
+            content:
+              "不想被熟人围观太正常啦，留在这里当秘密也没关系，哪天想匿名分享出去我再帮你打理。",
+            inputType: "text",
+            source: "web",
+            createdAt: "21:52",
           },
         ],
       },
     ],
-    activeSessionId: "sess-welcome",
-    dollVoiceRecords: [],
-    snowballs: [],
-    activeSnowballId: undefined,
-    codfishLedger: [],
-    rewardedSnowballIds: [],
-    consumedFeedOpIds: [],
-    qaFlags: {
-      failNextTranscribe: false,
-      failNextOrganize: false,
-      failNextPublish: false,
-    },
-    savedDrafts: [],
+    activeSessionId: "sess-pre",
+    dollVoiceRecords: [
+      {
+        id: "vr-demo-1",
+        transcript:
+          "今天下午在新闻学院张老师的传播学专业课做小组 Pre 彻底搞砸了，看到台下几十双眼睛盯着我，脑子一下全白了，声音都在抖……",
+        durationSec: 13,
+        sourceLabel: "昨晚 23:42 玩偶鼻头悄悄话",
+        createdAt: "昨晚 23:42",
+        linkedSessionId: "sess-pre",
+        allowForCreation: true,
+      },
+      {
+        id: "vr-demo-2",
+        transcript:
+          "一个人熬到十二点半还没睡，白天在外面装得像没事人一样，关了台灯才觉得今天其实挺累的，只有这一小会儿完全属于自己。",
+        durationSec: 9,
+        sourceLabel: "今天 00:30 玩偶鼻头悄悄话",
+        createdAt: "今天 00:30",
+        linkedSessionId: "sess-night",
+        allowForCreation: true,
+      },
+    ],
+    memoryPool: INITIAL_MEMORY_POOL,
+    cornerSnowballs: [],
+    publishedMemoryIds: [],
     hoardedItems: ALL_HOARD_TREASURES.slice(0, 3),
     publishedAnswers: [],
   };
