@@ -736,7 +736,7 @@ export default function CozyKnowShanApp() {
         {/* ============================================================= */}
         {/* BOTTOM-LEFT CORNER TIMED SNOWBALLS (最多堆 3 颗，安静待处理小物件) */}
         {/* ============================================================= */}
-        <div className="absolute left-4 bottom-[106px] z-30 flex flex-col items-start gap-1.5">
+        <div className="absolute left-4 bottom-6 z-30 flex flex-col items-start gap-1.5">
           {/* 新雪球长出时的安静微提示（不打断操作，3.5 秒自动隐去） */}
           {cornerWhisperHint && (
             <div
@@ -823,16 +823,16 @@ export default function CozyKnowShanApp() {
           </button>
         </div>
 
-        {/* BOTTOM SNOW DOME (`出门`) */}
-        <div
+        {/* BOTTOM-RIGHT CORNER (`出门`) */}
+        <button
           onClick={handleGoOutdoors}
-          className="absolute -bottom-8 left-[-10%] right-[-10%] h-38 z-20 rounded-t-[100%] bg-gradient-to-b from-white/55 via-white/78 to-white/94 backdrop-blur-md border-t border-white/85 flex flex-col items-center pt-3 cursor-pointer hover:from-white/70 active:scale-[0.99] transition"
+          className="absolute right-4 bottom-6 z-20 w-[62px] py-2.5 rounded-[26px] bg-white/62 hover:bg-white/75 backdrop-blur-md border border-white/80 shadow-[0_6px_24px_rgba(125,158,200,0.2)] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition cursor-pointer"
+          title="出门寻宝"
         >
-          <div className="w-8 h-1 rounded-full bg-white mb-2.5" />
           <div className="relative">
             <svg
               viewBox="0 0 48 48"
-              className={`w-12 h-12 drop-shadow-2xs transition-transform duration-500 ${
+              className={`w-10 h-10 drop-shadow-2xs transition-transform duration-500 ${
                 isHuntingTreasure ? "rotate-180 scale-110" : ""
               }`}
             >
@@ -846,12 +846,12 @@ export default function CozyKnowShanApp() {
                 fill="#6ee7b7"
               />
             </svg>
-            <span className="absolute top-0.5 right-0.5 w-3.5 h-3.5 rounded-full bg-[#facc15] border-2 border-white shadow-2xs" />
+            <span className="absolute top-0 right-0 w-3 h-3 rounded-full bg-[#facc15] border-2 border-white shadow-2xs" />
           </div>
-          <span className="text-[14px] font-bold text-[#784315] mt-0.5">
-            {isHuntingTreasure ? "寻宝中…" : "出门"}
+          <span className="text-[12.5px] font-bold text-[#784315]">
+            {isHuntingTreasure ? "寻宝中" : "出门"}
           </span>
-        </div>
+        </button>
 
         {/* ============================================================= */}
         {/* 左下角雪球点开面板：AI 整理旧想法 + 低压力邀请 + 二次确认发布 */}
