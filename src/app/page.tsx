@@ -549,32 +549,9 @@ export default function CozyKnowShanApp() {
         {/* STATUS BAR */}
         <div className="relative z-20 px-7 pt-3 pb-0.5 flex items-center justify-between text-[13px] font-semibold text-[#1e293b]">
           <span>知山 KnowShan</span>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                setPetNameDraft(store.pet.name);
-                setPetNameError(null);
-                setEditingPetName(false);
-                setDrawer("settings");
-              }}
-              className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer ${
-                zhihuConnected
-                  ? "bg-[#dcfce7]/90 text-[#15803d]"
-                  : "bg-white/65 hover:bg-white/85 text-[#2563eb]"
-              }`}
-              title="配置知乎开放平台官方 API"
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  zhihuConnected ? "bg-[#16a34a]" : "bg-[#3b82f6]"
-                }`}
-              />
-              <span>{zhihuConnected ? "知乎已连" : "接入知乎"}</span>
-            </button>
-            <span className="text-[11.5px] text-[#475569]">
-              雪球 {store.cornerSnowballs.length}/{DEMO_CONFIG.MAX_CORNER_SNOWBALLS}
-            </span>
-          </div>
+          <span className="text-[11.5px] text-[#475569]">
+            雪球 {store.cornerSnowballs.length}/{DEMO_CONFIG.MAX_CORNER_SNOWBALLS}
+          </span>
         </div>
 
         {/* TOP HEADER ROW */}
