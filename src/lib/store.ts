@@ -1,14 +1,17 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { KnowShanStore } from "@/types/knowshan";
 import { createInitialStore } from "@/lib/seed";
 import { DEMO_CONFIG, getBeijingDateString } from "@/lib/demo-config";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "knowshan-data")
+  : path.join(process.cwd(), "data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
 
-function ensureV12Store(rawObj: Partial<KnowShanStore>): KnowShanStore {
-  if (rawObj.schemaVersion !== 12) {
+function ensureLatestStore(rawObj: Partial<KnowShanStore>): KnowShanStore {
+  if (rawObj.schemaVersion !== 13) {
     const fresh = createInitialStore();
     if (rawObj.persona?.nickname) fresh.persona.nickname = rawObj.persona.nickname;
     if (rawObj.persona?.mbti) fresh.persona.mbti = rawObj.persona.mbti;
@@ -39,7 +42,7 @@ export function readStore(): KnowShanStore {
       return initial;
     }
     const raw = fs.readFileSync(STORE_PATH, "utf-8");
-    return ensureV12Store(JSON.parse(raw));
+    return ensureLatestStore(JSON.parse(raw));
   } catch {
     return createInitialStore();
   }
