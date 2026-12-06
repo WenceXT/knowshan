@@ -1,8 +1,11 @@
 import type { NextConfig } from "next";
 
 const isGithubPages = process.env.GITHUB_PAGES === "true";
+const rawBasePath = process.env.GITHUB_PAGES_BASE_PATH;
 const basePath = isGithubPages
-  ? (process.env.GITHUB_PAGES_BASE_PATH ?? "/knowshan")
+  ? rawBasePath === "root"
+    ? ""
+    : (rawBasePath ?? "/knowshan")
   : "";
 
 const nextConfig: NextConfig = {
