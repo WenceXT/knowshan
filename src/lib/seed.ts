@@ -296,7 +296,7 @@ export function createInitialStore(): KnowShanStore {
   return {
     schemaVersion: 12,
     persona: {
-      nickname: "蟹味",
+      nickname: "知乎用户",
       mbti: "INFP",
       roleTag: "sirius",
       zhihuInterests: ["大学日常", "上台表达", "实习选择", "心理学"],

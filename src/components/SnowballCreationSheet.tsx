@@ -406,7 +406,7 @@ export default function SnowballCreationSheet({
             ) : (
               <div className="p-3.5 rounded-[20px] bg-[#eef6ff] border border-[#bfdbfe] space-y-2.5">
                 <div className="text-[12.5px] font-bold text-[#2b548f] leading-snug">
-                  二次确认：将以「{isAnonymous ? "匿名身份" : store.persona.nickname}」自动复制回答草稿并打开对应知乎问题页，粘贴即可发帖（+{DEMO_CONFIG.PUBLISH_EXP_REWARD} XP）。
+                  二次确认：将以「{isAnonymous ? "匿名身份" : "公开身份"}」自动复制回答草稿并打开对应知乎问题页，粘贴即可发帖（+{DEMO_CONFIG.PUBLISH_EXP_REWARD} XP）。
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <button

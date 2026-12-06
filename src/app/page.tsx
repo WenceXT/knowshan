@@ -586,7 +586,7 @@ export default function CozyKnowShanApp() {
                   {petName}
                 </div>
                 <div className="text-[11.5px] font-medium text-[#9e6534] truncate">
-                  {store.persona.nickname} · {store.persona.mbti}
+                  {store.persona.mbti}
                 </div>
               </div>
             </div>
@@ -1131,7 +1131,7 @@ export default function CozyKnowShanApp() {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[12.5px] font-bold text-[#9a5b25]">
-                              {ans.isAnonymous ? "匿名分享" : store.persona.nickname} · 收到 {ans.upvotes} 份赞同
+                              {ans.isAnonymous ? "匿名分享" : "公开分享"} · 收到 {ans.upvotes} 份赞同
                             </span>
                             <div className="flex items-center gap-2 shrink-0">
                               {ans.zhihuUrl && (
