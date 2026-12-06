@@ -10,6 +10,7 @@ import {
   ACCESSORIES,
   ALL_HOARD_TREASURES,
   INITIAL_MEMORY_POOL,
+  QUESTION_POOL,
   createInitialStore,
 } from "@/lib/seed";
 import {
@@ -133,8 +134,12 @@ export function normalizeStore(s: KnowShanStore): KnowShanStore {
   }
   if (!Array.isArray(s.questions) || s.questions.length === 0) {
     s.questions = fallback.questions;
+  } else {
+    // 自动将旧缓存中的 4 道内置问题升级为已核验的真实知乎问题 URL（保留用户已有的其他状态）
+    const seedMap = new Map(QUESTION_POOL.map((q) => [q.id, q]));
+    s.questions = s.questions.map((q) => seedMap.get(q.id) || q);
   }
-  s.schemaVersion = 12;
+  s.schemaVersion = 13;
   return s;
 }
 

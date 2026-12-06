@@ -33,7 +33,10 @@ import {
   apiUpdatePetName,
   subscribeCrossTabStore,
 } from "@/lib/client-api";
-import { getStoredZhihuKey } from "@/lib/zhihu-api";
+import {
+  checkServerZhihuStatus,
+  getStoredZhihuKey,
+} from "@/lib/zhihu-api";
 import {
   PendingVoiceCapture,
   useHoldVoiceRecorder,
@@ -264,6 +267,13 @@ export default function CozyKnowShanApp() {
     if (savedKey) {
       setZhihuKeyInput(savedKey);
       setZhihuConnected(true);
+    } else {
+      checkServerZhihuStatus().then((ok) => {
+        if (ok) {
+          setZhihuConnected(true);
+          setZhihuStatusMsg("已通过服务端环境变量自动接入知乎开放平台（真题匹配与知乎直答已就绪）");
+        }
+      });
     }
     apiGetState().then((d) => {
       setStore(d.store);
@@ -1227,11 +1237,14 @@ export default function CozyKnowShanApp() {
                               className="flex-1 min-w-0 rounded-[14px] bg-white border border-[#cbd5e1] px-3 py-2 text-[12.5px] text-[#1e293b] focus:outline-none focus:ring-2 focus:ring-[#93c5fd]"
                             />
                             <button
-                              disabled={isConnectingZhihu || !zhihuKeyInput.trim()}
+                              disabled={
+                                isConnectingZhihu ||
+                                (!zhihuKeyInput.trim() && !zhihuConnected)
+                              }
                               onClick={handleConnectZhihuApi}
                               className="px-3.5 py-2 rounded-full bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-45 text-white text-[12px] font-bold cursor-pointer transition shrink-0"
                             >
-                              {isConnectingZhihu ? "验证中…" : zhihuConnected ? "重新同步" : "验证连接"}
+                              {isConnectingZhihu ? "验证中…" : zhihuConnected ? "同步热榜" : "验证连接"}
                             </button>
                             {zhihuConnected && (
                               <button

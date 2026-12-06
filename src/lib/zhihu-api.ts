@@ -4,6 +4,28 @@ const ZHIHU_DEV_BASE = "https://developer.zhihu.com";
 const ZHIHU_KEY_STORAGE = "knowshan_zhihu_access_secret_v1";
 const IS_STATIC = process.env.NEXT_PUBLIC_STATIC_MODE === "true";
 
+let serverKeyDetected = false;
+
+export function markServerZhihuKeyAvailable(available: boolean): void {
+  serverKeyDetected = available;
+}
+
+export async function checkServerZhihuStatus(): Promise<boolean> {
+  if (IS_STATIC) return false;
+  try {
+    const res = await fetch("/api/zhihu?action=status", {
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    const configured = Boolean(data?.configured);
+    serverKeyDetected = configured;
+    return configured;
+  } catch {
+    return false;
+  }
+}
+
 export interface ZhihuRawItem {
   title: string;
   url: string;
@@ -45,7 +67,7 @@ export function clearStoredZhihuKey(): void {
 }
 
 export function hasZhihuKeyConfigured(): boolean {
-  return Boolean(getStoredZhihuKey());
+  return Boolean(getStoredZhihuKey()) || serverKeyDetected;
 }
 
 /**
@@ -168,12 +190,16 @@ export async function fetchZhihuHotList(
       if (res.ok) {
         const data = await res.json();
         if (data?.ok && Array.isArray(data.items)) {
-          const questions = mapRawItemsToQuestions(data.items, "知乎实时热榜");
+          const norm = parseDeveloperItems({
+            Code: 0,
+            Data: { Items: data.items },
+          }).items;
+          const questions = mapRawItemsToQuestions(norm, "知乎实时热榜");
           return {
             ok: true,
             message: data.message || "已同步知乎实时热榜",
             questions,
-            rawItems: data.items,
+            rawItems: norm,
           };
         }
       }
@@ -192,13 +218,14 @@ export async function fetchZhihuHotList(
   }
 
   try {
-    // 官方 HTTP 契约：Limit 首字母大写；浏览器跨域 GET 仅传 Authorization 头通过 CORS
+    const ts = String(Math.floor(Date.now() / 1000));
     const res = await fetch(
       `${ZHIHU_DEV_BASE}/api/v1/content/hot_list?Limit=${limit}`,
       {
         method: "GET",
         headers: {
           Authorization: `Bearer ${secret}`,
+          "X-Request-Timestamp": ts,
         },
         signal: AbortSignal.timeout(9000),
       }
@@ -254,7 +281,11 @@ export async function searchRealZhihuQuestions(
       if (res.ok) {
         const data = await res.json();
         if (data?.ok && Array.isArray(data.items)) {
-          return mapRawItemsToQuestions(data.items, "知乎全站搜索真题");
+          const norm = parseDeveloperItems({
+            Code: 0,
+            Data: { Items: data.items },
+          }).items;
+          return mapRawItemsToQuestions(norm, "知乎问题发现 · 真题");
         }
       }
     } catch {
@@ -265,6 +296,7 @@ export async function searchRealZhihuQuestions(
   if (!secret) return [];
 
   try {
+    const ts = String(Math.floor(Date.now() / 1000));
     // 1. 优先调官方「问题发现 API」`/api/v1/user/question_recommendations?Query=...&Count=5`（直接返回纯粹的知乎问题链接）
     const recRes = await fetch(
       `${ZHIHU_DEV_BASE}/api/v1/user/question_recommendations?Query=${encodeURIComponent(
@@ -274,6 +306,7 @@ export async function searchRealZhihuQuestions(
         method: "GET",
         headers: {
           Authorization: `Bearer ${secret}`,
+          "X-Request-Timestamp": ts,
         },
         signal: AbortSignal.timeout(8000),
       }
@@ -293,6 +326,7 @@ export async function searchRealZhihuQuestions(
         method: "GET",
         headers: {
           Authorization: `Bearer ${secret}`,
+          "X-Request-Timestamp": ts,
         },
         signal: AbortSignal.timeout(9000),
       }
@@ -333,7 +367,7 @@ export async function callZhihuZhidaLLM(
       if (res.ok) {
         const data = await res.json();
         if (data?.ok && typeof data.content === "string") {
-          return data.content.trim();
+          return data.content.replace(/\*\*/g, "").trim();
         }
       }
     } catch {
@@ -344,10 +378,12 @@ export async function callZhihuZhidaLLM(
   if (!secret) return null;
 
   try {
+    const ts = String(Math.floor(Date.now() / 1000));
     const res = await fetch(`${ZHIHU_DEV_BASE}/v1/chat/completions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${secret}`,
+        "X-Request-Timestamp": ts,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -368,7 +404,7 @@ export async function callZhihuZhidaLLM(
     const choices = json.choices as
       | { message?: { content?: string } }[]
       | undefined;
-    const text = choices?.[0]?.message?.content?.trim();
+    const text = choices?.[0]?.message?.content?.replace(/\*\*/g, "").trim();
     return text || null;
   } catch {
     return null;

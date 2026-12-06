@@ -17,6 +17,13 @@ export async function GET(req: Request) {
   const secret = getServerSecret(req);
   const ts = String(Math.floor(Date.now() / 1000));
 
+  if (action === "status") {
+    return NextResponse.json({
+      ok: true,
+      configured: Boolean(secret),
+    });
+  }
+
   if (action === "search") {
     const query = (searchParams.get("query") || "").trim();
     if (!query || !secret) {
