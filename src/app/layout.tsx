@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "知山",
-  description: "你的另一个自己",
+  title: "拾话小看山",
+  description: "你的另一个自己，让陪伴走出屏幕，让故事遇见回声",
 };
 
 export default function RootLayout({

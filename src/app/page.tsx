@@ -548,7 +548,7 @@ export default function CozyKnowShanApp() {
 
         {/* STATUS BAR */}
         <div className="relative z-20 px-7 pt-3 pb-0.5 flex items-center justify-between text-[13px] font-semibold text-[#1e293b]">
-          <span>知山 KnowShan</span>
+          <span>拾话小看山</span>
           <span className="text-[11.5px] text-[#475569]">
             雪球 {store.cornerSnowballs.length}/{DEMO_CONFIG.MAX_CORNER_SNOWBALLS}
           </span>

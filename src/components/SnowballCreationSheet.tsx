@@ -418,7 +418,7 @@ export default function SnowballCreationSheet({
                   <button
                     onClick={handlePublishLocalOnly}
                     className="px-3 py-2 rounded-full bg-white text-[#3b7dd8] text-[12px] font-semibold cursor-pointer shrink-0"
-                    title="不打开新标签页，仅在知山站内模拟发布拿奖励"
+                    title="不打开新标签页，仅在站内模拟发布拿奖励"
                   >
                     仅站内试发
                   </button>
