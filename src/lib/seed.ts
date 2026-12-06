@@ -1,5 +1,9 @@
 import { DEMO_CONFIG, getBeijingDateString } from "@/lib/demo-config";
 import {
+  createSeedDiaries,
+  migrateWhispersToHandwrittenNotes,
+} from "@/lib/diary-engine";
+import {
   AccessoryItem,
   HoardedItem,
   KnowShanStore,
@@ -529,5 +533,17 @@ export function createInitialStore(): KnowShanStore {
     publishedMemoryIds: [],
     hoardedItems: ALL_HOARD_TREASURES.slice(0, 3),
     publishedAnswers: [],
+    diaries: createSeedDiaries(),
+    deletedDiaryDates: [],
+    diaryDislikedHints: [],
+    handwrittenNotes: [
+      {
+        id: "note-w-demo-1",
+        createdAt: "昨晚 23:42",
+        content:
+          "今天下午在新闻学院张老师的传播学专业课做小组 Pre 彻底搞砸了，看到台下几十双眼睛盯着我，脑子一下全白了……下次带张写三个过渡关键词的小手卡。",
+      },
+    ],
+    diaryReminderEnabled: true,
   };
 }

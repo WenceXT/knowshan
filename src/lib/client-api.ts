@@ -21,6 +21,13 @@ import {
   organizeMemoryIdeaWithZhihuAsync,
 } from "@/lib/ai-engine";
 import {
+  createSeedDiaries,
+  generateDiaryFromTodayMaterials,
+  migrateWhispersToHandwrittenNotes,
+  rewriteParagraphForNotMine,
+  trackDiaryEvent,
+} from "@/lib/diary-engine";
+import {
   clearStoredZhihuKey,
   fetchRealZhihuHoardTreasures,
   fetchZhihuHotList,
@@ -139,6 +146,20 @@ export function normalizeStore(s: KnowShanStore): KnowShanStore {
     const seedMap = new Map(QUESTION_POOL.map((q) => [q.id, q]));
     s.questions = s.questions.map((q) => seedMap.get(q.id) || q);
   }
+
+  // 初始化或迁移「日记」模块数据（旧 whispers 原样迁入「我的手记」，绝不混入代写日记）
+  if (!Array.isArray(s.deletedDiaryDates)) s.deletedDiaryDates = [];
+  if (!Array.isArray(s.diaryDislikedHints)) s.diaryDislikedHints = [];
+  if (typeof s.diaryReminderEnabled !== "boolean") s.diaryReminderEnabled = true;
+  if (!Array.isArray(s.diaries)) {
+    s.diaries = createSeedDiaries().filter(
+      (d) => !s.deletedDiaryDates!.includes(d.date)
+    );
+  }
+  if (!Array.isArray(s.handwrittenNotes)) {
+    s.handwrittenNotes = migrateWhispersToHandwrittenNotes(s.whispers || []);
+  }
+
   s.schemaVersion = 13;
   return s;
 }
@@ -680,6 +701,22 @@ export async function apiSaveVoiceToMemoryPool(params: {
   const whisper = await analyzeWhisperText(text, "hardware_nose", store.persona, store.pet.name);
   store.whispers = [whisper, ...store.whispers.slice(0, 14)];
 
+  // §5 自动更新今日「另一个我」第一人称代写日记（若用户已手动删除今日日记则留空不重写）
+  const todayBj = getBeijingDateString();
+  if (!(store.deletedDiaryDates || []).includes(todayBj)) {
+    const generated = await generateDiaryFromTodayMaterials({
+      dateYmd: todayBj,
+      userTextsToday: [text],
+      dislikedHints: store.diaryDislikedHints,
+    });
+    if (generated) {
+      store.diaries = [
+        generated,
+        ...(store.diaries || []).filter((d) => d.date !== todayBj),
+      ].sort((a, b) => b.date.localeCompare(a.date));
+    }
+  }
+
   return saveLocalStoreSync(store);
 }
 
@@ -814,7 +851,154 @@ export async function apiSendBurrowMessage(params: {
     store.memoryPool = [idea, ...store.memoryPool];
   }
 
+  // §5 根据今日对话更新「另一个我」第一人称代写日记（当日被删过则留空不自动重写）
+  const todayBj = getBeijingDateString();
+  if (!(store.deletedDiaryDates || []).includes(todayBj) && text.length >= 2) {
+    const todayUserTexts = session.messages
+      .filter((m) => m.role === "user")
+      .slice(-4)
+      .map((m) => m.content);
+    const generated = await generateDiaryFromTodayMaterials({
+      dateYmd: todayBj,
+      userTextsToday: todayUserTexts,
+      dislikedHints: store.diaryDislikedHints,
+    });
+    if (generated) {
+      store.diaries = [
+        generated,
+        ...(store.diaries || []).filter((d) => d.date !== todayBj),
+      ].sort((a, b) => b.date.localeCompare(a.date));
+    }
+  }
+
   return { store: saveLocalStoreSync(store) };
+}
+
+// =========================================================================
+// 「日记」模块交互 API（严格私密，不接入雪球池、无对外发布按钮）
+// =========================================================================
+
+export function apiMarkDiaryRead(dateYmd: string): KnowShanStore {
+  const store = loadLocalStoreSync();
+  const target = (store.diaries || []).find((d) => d.date === dateYmd);
+  if (target) {
+    const firstOpen = Boolean(target.isUnread);
+    target.isUnread = false;
+    trackDiaryEvent("diary_detail_open", {
+      date: dateYmd,
+      firstOpen,
+      charCount: target.paragraphs.join("").length,
+    });
+  }
+  return saveLocalStoreSync(store);
+}
+
+export function apiToggleDiaryFavorite(dateYmd: string): {
+  store: KnowShanStore;
+  isFavorited: boolean;
+} {
+  const store = loadLocalStoreSync();
+  let nextFav = false;
+  store.diaries = (store.diaries || []).map((d) => {
+    if (d.date !== dateYmd) return d;
+    nextFav = !d.isFavorited;
+    return { ...d, isFavorited: nextFav };
+  });
+  trackDiaryEvent("diary_favorite", { date: dateYmd, favorited: nextFav });
+  return { store: saveLocalStoreSync(store), isFavorited: nextFav };
+}
+
+export async function apiNotMineRewriteDiary(
+  dateYmd: string,
+  paragraphIdx: number
+): Promise<{
+  ok: boolean;
+  store: KnowShanStore;
+}> {
+  const store = loadLocalStoreSync();
+  const target = (store.diaries || []).find((d) => d.date === dateYmd);
+  if (!target) return { ok: false, store };
+
+  const { updatedParagraphs, dislikedSample } = await rewriteParagraphForNotMine(
+    target,
+    paragraphIdx
+  );
+
+  store.diaries = (store.diaries || []).map((d) =>
+    d.date === dateYmd
+      ? {
+          ...d,
+          paragraphs: updatedParagraphs,
+          notMineCount: (d.notMineCount || 0) + 1,
+        }
+      : d
+  );
+
+  if (dislikedSample) {
+    store.diaryDislikedHints = [
+      ...(store.diaryDislikedHints || []).slice(-9),
+      dislikedSample.slice(0, 36),
+    ];
+  }
+
+  trackDiaryEvent("diary_not_mine", {
+    date: dateYmd,
+    paragraphIdx,
+    rewritten: true,
+  });
+
+  return { ok: true, store: saveLocalStoreSync(store) };
+}
+
+export function apiSupplementDiary(
+  dateYmd: string,
+  rawSupplement: string
+): KnowShanStore {
+  const clean = rawSupplement.trim();
+  const store = loadLocalStoreSync();
+  if (!clean) return store;
+
+  store.diaries = (store.diaries || []).map((d) =>
+    d.date === dateYmd
+      ? {
+          ...d,
+          supplements: [...(d.supplements || []), clean],
+        }
+      : d
+  );
+
+  // §7 写入长期记忆供后续日记参考，但不塞入雪球候选池（§9.1 边界）
+  const shortTag = clean.slice(0, 12);
+  if (shortTag && !store.persona.zhihuInterests.includes(shortTag)) {
+    store.persona.zhihuInterests = [
+      ...store.persona.zhihuInterests.slice(0, 7),
+      shortTag,
+    ];
+  }
+
+  trackDiaryEvent("diary_supplement", {
+    date: dateYmd,
+    charCount: clean.length,
+    savedToMemory: true,
+  });
+
+  return saveLocalStoreSync(store);
+}
+
+export function apiDeleteDiary(dateYmd: string): KnowShanStore {
+  const store = loadLocalStoreSync();
+  store.diaries = (store.diaries || []).filter((d) => d.date !== dateYmd);
+  if (!(store.deletedDiaryDates || []).includes(dateYmd)) {
+    store.deletedDiaryDates = [...(store.deletedDiaryDates || []), dateYmd];
+  }
+  trackDiaryEvent("diary_delete", { date: dateYmd });
+  return saveLocalStoreSync(store);
+}
+
+export function apiToggleDiaryReminder(enabled: boolean): KnowShanStore {
+  const store = loadLocalStoreSync();
+  store.diaryReminderEnabled = enabled;
+  return saveLocalStoreSync(store);
 }
 
 export function apiContinueFromDollVoice(voiceId: string): {

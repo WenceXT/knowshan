@@ -144,6 +144,9 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const model = body.model || "zhida-fast-1p5";
+    const sys = String(body.systemPrompt || "").trim();
+    const usr = String(body.userPrompt || "").trim();
+    const combinedPrompt = sys ? `${sys}\n\n${usr}` : usr;
     const r = await fetch(`${ZHIHU_DEV_BASE}/v1/chat/completions`, {
       method: "POST",
       headers: {
@@ -153,10 +156,7 @@ export async function POST(req: Request) {
       },
       body: JSON.stringify({
         model,
-        messages: [
-          { role: "system", content: String(body.systemPrompt || "") },
-          { role: "user", content: String(body.userPrompt || "") },
-        ],
+        messages: [{ role: "user", content: combinedPrompt }],
         stream: false,
       }),
       signal: AbortSignal.timeout(12000),

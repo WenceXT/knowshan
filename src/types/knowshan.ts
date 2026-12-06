@@ -215,6 +215,34 @@ export interface SnowballDraftBundle {
   pinBodyRaw: string;
 }
 
+export type DiaryWeather = "晴" | "落雪" | "大风" | "极夜";
+
+/**
+ * 「另一个我」第一人称代写短日记（一天最多一篇，严格私密，不进雪球池、无一键发帖）
+ */
+export interface DiaryEntry {
+  id: string;
+  date: string; // YYYY-MM-DD（按北京时间自然日）
+  weather: DiaryWeather;
+  paragraphs: string[]; // 第一人称「我」短句段落（100-250字，或 1-2 句留白）
+  isQuiet?: boolean; // true = 「一句留白」（这天很安静）
+  isFavorited?: boolean;
+  isUnread?: boolean;
+  notMineCount?: number;
+  supplements?: string[]; // 用户通过「补充一句」追加的真实句子
+  sourceSummary?: string; // 生成依据的当日真实对话/语音锚点
+  createdAt: string;
+}
+
+/**
+ * 历史手写旧本子迁移来的用户亲笔记录（独立存放在「我的手记」，标注「我写的」，不混入代写日记）
+ */
+export interface HandwrittenNote {
+  id: string;
+  createdAt: string;
+  content: string;
+}
+
 export interface KnowShanStore {
   schemaVersion?: number;
   persona: PersonaProfile;
@@ -232,4 +260,10 @@ export interface KnowShanStore {
   publishedMemoryIds: string[];
   hoardedItems: HoardedItem[];
   publishedAnswers: PublishedAnswer[];
+  // 「日记」模块状态
+  diaries?: DiaryEntry[];
+  deletedDiaryDates?: string[];
+  diaryDislikedHints?: string[];
+  handwrittenNotes?: HandwrittenNote[];
+  diaryReminderEnabled?: boolean;
 }

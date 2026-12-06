@@ -11,6 +11,11 @@ import {
   apiSelectChatSession,
   apiSendBurrowMessage,
 } from "@/lib/client-api";
+import {
+  formatBeijingDateOffset,
+  trackDiaryEvent,
+} from "@/lib/diary-engine";
+import DiaryBookPanel from "@/components/DiaryBookPanel";
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -45,6 +50,15 @@ export default function BurrowChatModal({
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
+  const [diaryOpen, setDiaryOpen] = useState(false);
+  const [diaryInitialDate, setDiaryInitialDate] = useState<string | null>(null);
+  const [nudgeDismissed, setNudgeDismissed] = useState(false);
+
+  const todayYmd = formatBeijingDateOffset(0);
+  const diaries = store.diaries || [];
+  const todayDiary = diaries.find((d) => d.date === todayYmd);
+  const unreadCount = diaries.filter((d) => d.isUnread).length;
+  const reminderEnabled = store.diaryReminderEnabled !== false;
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
@@ -151,21 +165,56 @@ export default function BurrowChatModal({
               : "hidden"
           } shrink-0 bg-[#edf4fd] border-r border-white flex-col p-3.5 gap-2.5`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               onClick={() => {
                 onStoreChange(apiCreateNewChatSession());
                 setSidebarTab("sessions");
+                setDiaryOpen(false);
+                setDiaryInitialDate(null);
                 setDrawerOpen(false);
               }}
-              className="flex-1 py-2 rounded-full bg-[#63a4f7] hover:bg-[#4e92ee] text-white text-[12.5px] font-bold cursor-pointer transition"
+              className="flex-1 py-2 px-2.5 rounded-full bg-[#63a4f7] hover:bg-[#4e92ee] text-white text-[12px] font-bold cursor-pointer transition truncate"
             >
               + 新对话
+            </button>
+            <button
+              onClick={() => {
+                trackDiaryEvent("diary_entry_click", { position: "sidebar_top" });
+                setDiaryInitialDate(null);
+                setDiaryOpen(true);
+                setDrawerOpen(false);
+              }}
+              className={`px-3 py-2 rounded-full text-[12px] font-bold flex items-center gap-1 cursor-pointer transition shrink-0 ${
+                diaryOpen
+                  ? "bg-[#5e4c3a] text-white shadow-2xs"
+                  : "bg-white hover:bg-[#fffaf2] text-[#5a4632] border border-[#e3eaf5]"
+              }`}
+              title="打开「另一个我」代写的日记本"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                className="w-3.5 h-3.5 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 3.5h9.5A2.5 2.5 0 0 1 16 6v10.5a.5.5 0 0 1-.5.5H5.5A1.5 1.5 0 0 1 4 15.5v-12Z" />
+                <path d="M4 14.5h12" />
+                <path d="M7.5 7.5h5" />
+                <path d="M7.5 10.5h3.5" />
+              </svg>
+              <span>日记</span>
+              {todayDiary?.isUnread && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#3b82f6]" />
+              )}
             </button>
             {drawerOpen && (
               <button
                 onClick={() => setDrawerOpen(false)}
-                className="w-8 h-8 rounded-full bg-white text-[#647890] flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white text-[#647890] flex items-center justify-center cursor-pointer shrink-0"
               >
                 ×
               </button>
@@ -212,6 +261,8 @@ export default function BurrowChatModal({
                       key={sess.id}
                       onClick={() => {
                         onStoreChange(apiSelectChatSession(sess.id));
+                        setDiaryOpen(false);
+                        setDiaryInitialDate(null);
                         setDrawerOpen(false);
                       }}
                       className={`group px-3 py-2.5 rounded-[16px] transition cursor-pointer ${
@@ -275,7 +326,19 @@ export default function BurrowChatModal({
           </div>
         </div>
 
-        {/* MAIN CHAT AREA */}
+        {/* MAIN CHAT OR DIARY AREA */}
+        {diaryOpen ? (
+          <DiaryBookPanel
+            store={store}
+            initialDate={diaryInitialDate}
+            onStoreChange={onStoreChange}
+            onBackToChat={() => {
+              setDiaryOpen(false);
+              setDiaryInitialDate(null);
+            }}
+            showToast={showToast}
+          />
+        ) : (
         <div className="flex-1 flex flex-col min-w-0 bg-gradient-to-b from-[#f9fbff] to-[#eff6ff]">
           <div className="px-4 py-3 bg-white/85 backdrop-blur-md border-b border-[#e8f0fb] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -307,16 +370,124 @@ export default function BurrowChatModal({
               </div>
             </div>
 
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-[#eef3fa] hover:bg-[#e2ebf7] flex items-center justify-center text-[#75889e] cursor-pointer shrink-0"
-            >
-              <svg viewBox="0 0 20 20" className="w-4 h-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                <line x1="5" y1="5" x2="15" y2="15" />
-                <line x1="15" y1="5" x2="5" y2="15" />
-              </svg>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* 聊天顶部栏并列「新对话」与「日记」小册子入口（§6.1） */}
+              <button
+                onClick={() => {
+                  onStoreChange(apiCreateNewChatSession());
+                  setSidebarTab("sessions");
+                }}
+                className={`${
+                  showStaticSidebar ? "md:hidden" : ""
+                } px-2.5 py-1.5 rounded-full bg-[#edf4fc] hover:bg-[#dfeaf8] text-[#3b6fb6] text-[11.5px] font-bold cursor-pointer transition`}
+              >
+                + 新对话
+              </button>
+
+              <button
+                onClick={() => {
+                  trackDiaryEvent("diary_entry_click", { position: "chat_header" });
+                  setDiaryInitialDate(null);
+                  setDiaryOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-full bg-[#faf6ee] hover:bg-[#f2eadb] border border-[#e6dccb] text-[#5a4632] text-[12px] font-bold flex items-center gap-1 cursor-pointer transition"
+                title="翻开日记本"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  className="w-3.5 h-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4 3.5h9.5A2.5 2.5 0 0 1 16 6v10.5a.5.5 0 0 1-.5.5H5.5A1.5 1.5 0 0 1 4 15.5v-12Z" />
+                  <path d="M4 14.5h12" />
+                  <path d="M7.5 7.5h5" />
+                  <path d="M7.5 10.5h3.5" />
+                </svg>
+                <span>日记</span>
+              </button>
+
+              <button
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-[#eef3fa] hover:bg-[#e2ebf7] flex items-center justify-center text-[#75889e] cursor-pointer shrink-0"
+              >
+                <svg viewBox="0 0 20 20" className="w-4 h-4" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                  <line x1="5" y1="5" x2="15" y2="15" />
+                  <line x1="15" y1="5" x2="5" y2="15" />
+                </svg>
+              </button>
+            </div>
           </div>
+
+          {/* §6.4 顶部温和日记提醒卡片（每天最多 1 次，可关） */}
+          {reminderEnabled && !nudgeDismissed && todayDiary?.isUnread && (
+            <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-[18px] bg-[#fffdf8] border border-[#e7dece] shadow-[0_3px_12px_rgba(120,95,68,0.06)] flex items-center justify-between gap-2">
+              <button
+                onClick={() => {
+                  trackDiaryEvent("diary_nudge", {
+                    type: "today_ready",
+                    clicked: true,
+                  });
+                  setDiaryInitialDate(todayYmd);
+                  setDiaryOpen(true);
+                }}
+                className="flex-1 flex items-center gap-2 text-left cursor-pointer"
+              >
+                <span className="text-[14px]">📖</span>
+                <div className="min-w-0">
+                  <span className="text-[12.5px] font-bold text-[#4a3a2a]">
+                    今天的日记写好了
+                  </span>
+                  <span className="text-[11.5px] text-[#8c7b67] ml-2">
+                    翻开看看 ›
+                  </span>
+                </div>
+              </button>
+              <button
+                onClick={() => {
+                  trackDiaryEvent("diary_nudge", {
+                    type: "today_ready",
+                    clicked: false,
+                  });
+                  setNudgeDismissed(true);
+                }}
+                className="text-[12px] text-[#a59684] hover:text-[#6e5d4b] px-1 cursor-pointer"
+                title="收起提示"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {reminderEnabled &&
+            !nudgeDismissed &&
+            !todayDiary?.isUnread &&
+            unreadCount >= 3 && (
+              <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-[18px] bg-[#fffdf8] border border-[#e7dece] flex items-center justify-between gap-2">
+                <button
+                  onClick={() => {
+                    trackDiaryEvent("diary_nudge", {
+                      type: "multi_unread",
+                      clicked: true,
+                    });
+                    setDiaryInitialDate(null);
+                    setDiaryOpen(true);
+                  }}
+                  className="flex-1 text-left text-[12.5px] font-semibold text-[#5a4632] cursor-pointer"
+                >
+                  📖 {petName}：日记本里攒了几篇，要不要翻翻 ›
+                </button>
+                <button
+                  onClick={() => setNudgeDismissed(true)}
+                  className="text-[12px] text-[#a59684] px-1 cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            )}
 
           <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
             {activeSession?.messages.map((m) => {
@@ -410,6 +581,7 @@ export default function BurrowChatModal({
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

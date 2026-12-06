@@ -379,6 +379,9 @@ export async function callZhihuZhidaLLM(
 
   try {
     const ts = String(Math.floor(Date.now() / 1000));
+    const combinedPrompt = systemPrompt
+      ? `${systemPrompt.trim()}\n\n${userPrompt.trim()}`
+      : userPrompt.trim();
     const res = await fetch(`${ZHIHU_DEV_BASE}/v1/chat/completions`, {
       method: "POST",
       headers: {
@@ -388,10 +391,7 @@ export async function callZhihuZhidaLLM(
       },
       body: JSON.stringify({
         model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
+        messages: [{ role: "user", content: combinedPrompt }],
         stream: false,
       }),
       signal: AbortSignal.timeout(12000),

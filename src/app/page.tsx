@@ -29,6 +29,7 @@ import {
   apiSaveVoiceToMemoryPool,
   apiSelectChatSession,
   apiSpawnCornerSnowball,
+  apiToggleDiaryReminder,
   apiTouchZone,
   apiUpdatePetName,
   subscribeCrossTabStore,
@@ -1353,6 +1354,36 @@ export default function CozyKnowShanApp() {
                               ))}
                             </div>
                           )}
+                        </div>
+
+                        {/* §6.4 日记提醒开关（关闭后仅在日记本内可见，不弹提醒卡片） */}
+                        <div className="px-4 py-3 rounded-[22px] bg-white shadow-xs border border-[#e3eefb] flex items-center justify-between gap-3">
+                          <div>
+                            <div className="text-[13px] font-bold text-[#4c3b2e]">
+                              日记提醒
+                            </div>
+                            <div className="text-[11px] text-[#8496ab]">
+                              开启后，当天日记写好时在树洞顶部轻声提醒
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => {
+                              const nextEnabled = store.diaryReminderEnabled === false;
+                              setStore(apiToggleDiaryReminder(nextEnabled));
+                              showToast(
+                                nextEnabled
+                                  ? "已开启「日记提醒」"
+                                  : "已关闭「日记提醒」，之后仅在日记本内静默更新"
+                              );
+                            }}
+                            className={`px-3.5 py-1.5 rounded-full text-[12px] font-bold cursor-pointer transition shrink-0 ${
+                              store.diaryReminderEnabled !== false
+                                ? "bg-[#e8f2ff] text-[#2563eb]"
+                                : "bg-[#eef3fa] text-[#7c8da3]"
+                            }`}
+                          >
+                            {store.diaryReminderEnabled !== false ? "已开启" : "已关闭"}
+                          </button>
                         </div>
 
                         {/* Demo 快捷体验按钮：不用等满 1 分钟也可手动催生一颗左下角雪球（最多 3 颗） */}
