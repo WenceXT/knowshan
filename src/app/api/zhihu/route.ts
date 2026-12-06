@@ -23,8 +23,33 @@ export async function GET(req: Request) {
       return NextResponse.json({ ok: false, items: [], message: "未配置 ZHIHU_ACCESS_SECRET" });
     }
     try {
+      // 优先走官方「问题发现 API」获取纯问题 URL，若为空再走「知乎搜索 API」
+      const recRes = await fetch(
+        `${ZHIHU_DEV_BASE}/api/v1/user/question_recommendations?Query=${encodeURIComponent(
+          query
+        )}&Count=6`,
+        {
+          headers: {
+            Authorization: `Bearer ${secret}`,
+            "X-Request-Timestamp": ts,
+          },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      const recJson = await recRes.json();
+      const recItems = recJson?.Data?.Items || [];
+      if (recJson?.Code === 0 && Array.isArray(recItems) && recItems.length > 0) {
+        return NextResponse.json({
+          ok: true,
+          items: recItems,
+          message: "ok",
+        });
+      }
+
       const r = await fetch(
-        `${ZHIHU_DEV_BASE}/api/v1/content/zhihu_search?query=${encodeURIComponent(query)}`,
+        `${ZHIHU_DEV_BASE}/api/v1/content/zhihu_search?Query=${encodeURIComponent(
+          query
+        )}&Count=8`,
         {
           headers: {
             Authorization: `Bearer ${secret}`,
@@ -49,7 +74,7 @@ export async function GET(req: Request) {
   if (secret) {
     try {
       const r = await fetch(
-        `${ZHIHU_DEV_BASE}/api/v1/content/hot_list?limit=${limit}`,
+        `${ZHIHU_DEV_BASE}/api/v1/content/hot_list?Limit=${limit}`,
         {
           headers: {
             Authorization: `Bearer ${secret}`,

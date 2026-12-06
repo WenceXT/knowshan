@@ -127,10 +127,15 @@ function parseDeveloperItems(json: unknown): {
       const title = String(it.Title ?? it.title ?? "").trim();
       const url = String(it.Url ?? it.url ?? "").trim();
       const summary = String(
-        it.Summary ?? it.summary ?? it.excerpt ?? it.content ?? ""
+        it.ContentText ?? it.Summary ?? it.summary ?? it.excerpt ?? it.content ?? ""
+      )
+        .replace(/<\/?em>/gi, "")
+        .trim();
+      const author = String(
+        it.AuthorName ?? it.Author ?? it.author ?? "知乎答主"
       ).trim();
-      const author = String(it.Author ?? it.author ?? "知乎答主").trim();
-      const upvotesRaw = it.VoteupCount ?? it.voteup_count ?? it.upvotes ?? 0;
+      const upvotesRaw =
+        it.VoteUpCount ?? it.VoteupCount ?? it.voteup_count ?? it.upvotes ?? 0;
       const upvotes = typeof upvotesRaw === "number" ? upvotesRaw : Number(upvotesRaw) || 0;
       return { title, url, summary, author, upvotes };
     })
@@ -187,9 +192,9 @@ export async function fetchZhihuHotList(
   }
 
   try {
-    // 注意：浏览器跨域 GET 请求仅传 Authorization 头，确保完美通过 developer.zhihu.com 的 CORS 预检
+    // 官方 HTTP 契约：Limit 首字母大写；浏览器跨域 GET 仅传 Authorization 头通过 CORS
     const res = await fetch(
-      `${ZHIHU_DEV_BASE}/api/v1/content/hot_list?limit=${limit}`,
+      `${ZHIHU_DEV_BASE}/api/v1/content/hot_list?Limit=${limit}`,
       {
         method: "GET",
         headers: {
@@ -260,10 +265,30 @@ export async function searchRealZhihuQuestions(
   if (!secret) return [];
 
   try {
-    const res = await fetch(
-      `${ZHIHU_DEV_BASE}/api/v1/content/zhihu_search?query=${encodeURIComponent(
+    // 1. 优先调官方「问题发现 API」`/api/v1/user/question_recommendations?Query=...&Count=5`（直接返回纯粹的知乎问题链接）
+    const recRes = await fetch(
+      `${ZHIHU_DEV_BASE}/api/v1/user/question_recommendations?Query=${encodeURIComponent(
         cleanQuery
-      )}`,
+      )}&Count=5`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${secret}`,
+        },
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    const recJson = await recRes.json();
+    const recParsed = parseDeveloperItems(recJson);
+    if (recParsed.ok && recParsed.items.length > 0) {
+      return mapRawItemsToQuestions(recParsed.items, "知乎问题发现 · 真题");
+    }
+
+    // 2. 兜底调官方「知乎搜索 API」`/api/v1/content/zhihu_search?Query=...&Count=6`（注意 Query / Count 首字母大写）
+    const res = await fetch(
+      `${ZHIHU_DEV_BASE}/api/v1/content/zhihu_search?Query=${encodeURIComponent(
+        cleanQuery
+      )}&Count=6`,
       {
         method: "GET",
         headers: {

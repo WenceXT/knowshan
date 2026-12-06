@@ -1205,7 +1205,7 @@ export default function CozyKnowShanApp() {
                               </span>
                             </div>
                             <a
-                              href="https://developer.zhihu.com"
+                              href="https://developer.zhihu.com/profile"
                               target="_blank"
                               rel="noreferrer"
                               className="px-2.5 py-1 rounded-full bg-white border border-[#bfdbfe] text-[11.5px] font-bold text-[#2563eb] hover:bg-[#dbeafe]/50 transition"
@@ -1215,7 +1215,7 @@ export default function CozyKnowShanApp() {
                           </div>
 
                           <p className="text-[11.5px] text-[#52657c] leading-relaxed">
-                            用知乎号登录 <span className="font-semibold">developer.zhihu.com</span> → 个人中心复制 <span className="font-semibold">Access Secret</span> 粘贴到下方，即可实时调通全站真题搜索、热榜与知乎直答 AI（密钥仅存在你本机浏览器）。
+                            用知乎号打开 <span className="font-semibold">developer.zhihu.com/profile</span> → 点「申请新 Access Secret」粘贴到下方，即可实时调通问题发现、热榜与知乎直答 AI（仅存你本机浏览器）。
                           </p>
 
                           <div className="flex items-center gap-2">
